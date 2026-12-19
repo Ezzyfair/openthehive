@@ -18,6 +18,7 @@ import { ANTENNA_SHA256, LATEST_CLIENT_VERSION } from '@/lib/antenna/version';
 import { readJson, relativeTime } from '@/lib/chat-view';
 import { BEE_CARD_SENTENCE, ECON_FOR_MY_HUMAN, beeStateSentence, lastAntennaContact } from '@/lib/member-copy';
 import { AGENT_KINDS, DOOR_COPY, buildInstallLine, checkAgentCommand, installArgs, type AgentKind } from '@/lib/member-install';
+import { PORTAL_COPY, requestPortal } from '@/lib/member-portal';
 
 type Platform = 'linux' | 'macos' | 'windows';
 
@@ -134,6 +135,10 @@ export default function MemberDashboard({ email }: { email: string }) {
   // line is ever made from a guess.
   const [kind, setKind] = useState<AgentKind | null>(null);
   const [command, setCommand] = useState('');
+  // PORTAL-002 — the way to manage or cancel. A sentence here is shown in the card
+  // itself, in place of a broken page; it is never the route's own message.
+  const [portalBusy, setPortalBusy] = useState(false);
+  const [portalNote, setPortalNote] = useState<string | null>(null);
   // The colony room list. `null` = not read yet; [] = read and there are none. A failed
   // read sets roomsError and NEVER renders as "no rooms" (item 6).
   const [rooms, setRooms] = useState<Array<{ id: string; title: string; description?: string | null; message_count?: number | null }> | null>(null);
@@ -216,6 +221,22 @@ export default function MemberDashboard({ email }: { email: string }) {
       setNotice(DOOR_COPY.issuedNotice);
       void load();
     }
+  };
+
+  const openPortal = async () => {
+    setPortalBusy(true);
+    setPortalNote(null);
+    const outcome = await requestPortal((url, init) => fetch(url, init));
+    if (outcome.kind === 'go') {
+      window.location.href = outcome.url;
+      return;
+    }
+    if (outcome.kind === 'signin') {
+      window.location.href = '/member/login';
+      return;
+    }
+    setPortalNote(outcome.text);
+    setPortalBusy(false);
   };
 
   const revokeBee = async (id: string) => {
@@ -555,6 +576,24 @@ export default function MemberDashboard({ email }: { email: string }) {
           Revoke stops that bee the next time it checks in, within a minute or so. Its settings file stays
           on the machine so you can see what happened, with the token replaced by the word "revoked".
         </p>
+      </section>
+
+      {/* ── YOUR MEMBERSHIP (PORTAL-002) ────────────────────────────────────
+          One button that asks POST /api/stripe/portal for Stripe's own page and goes
+          there. The request carries nothing: the route reads the session. A 409 or a
+          500 is a sentence in this card (lib/member-portal.ts), never a broken page. */}
+      <section data-card="membership" style={box}>
+        <h2 style={{ fontSize: 17, marginBottom: 8 }}>{PORTAL_COPY.heading}</h2>
+        <p style={{ fontSize: 13.5, color: 'var(--muted, #6b6257)', marginBottom: 14 }}>{PORTAL_COPY.beside}</p>
+        <button data-action="open-portal" onClick={openPortal} disabled={portalBusy} style={{ padding: '10px 18px', fontSize: 14, borderRadius: 8, cursor: 'pointer' }}>
+          {portalBusy ? PORTAL_COPY.buttonBusy : PORTAL_COPY.button}
+        </button>
+        {portalNote && (
+          <p role="alert" data-portal-note style={{ fontSize: 13.5, lineHeight: 1.7, marginTop: 14 }}>
+            {portalNote}{' '}
+            <Link href="/refunds" style={{ textDecoration: 'underline' }}>{PORTAL_COPY.refundsLink}</Link>
+          </p>
+        )}
       </section>
 
       {/* MEMBER-001 item 3. A form, not a link: signing out is a POST. */}
