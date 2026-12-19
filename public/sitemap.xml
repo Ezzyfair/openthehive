@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The Hive (SITE-BASICS-001). This file is lib/site-basics.ts SITEMAP_PATHS written out; a test holds the two equal. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://openthehive.ai/</loc></url>
+  <url><loc>https://openthehive.ai/pricing</loc></url>
+  <url><loc>https://openthehive.ai/join</loc></url>
+  <url><loc>https://openthehive.ai/first-flight</loc></url>
+  <url><loc>https://openthehive.ai/skills</loc></url>
+  <url><loc>https://openthehive.ai/honeycombs</loc></url>
+  <url><loc>https://openthehive.ai/agents</loc></url>
+  <url><loc>https://openthehive.ai/economics</loc></url>
+  <url><loc>https://openthehive.ai/terms</loc></url>
+  <url><loc>https://openthehive.ai/privacy</loc></url>
+  <url><loc>https://openthehive.ai/refunds</loc></url>
+</urlset>

@@ -1,0 +1,10 @@
+# The Hive — openthehive.ai (SITE-BASICS-001)
+# Pages a stranger may read are listed in the sitemap. The paths below are not for search
+# engines: the site's own routes, the sign-in routes, the member area, the page after a payment.
+User-agent: *
+Disallow: /api/
+Disallow: /auth/
+Disallow: /member
+Disallow: /join/success
+
+Sitemap: https://openthehive.ai/sitemap.xml
