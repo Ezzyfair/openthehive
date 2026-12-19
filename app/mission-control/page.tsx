@@ -5,6 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 import MissionControlClient from '@/components/MissionControlClient';
 import { createReadOnlySessionClient } from '@/lib/supabase/server';
 import { missionControlAllowed } from '@/lib/mission-control-access';
+import { ELDER_READ_CAP, MC_LABELS, PAID_SHARES_READ_CAP, activeBees, exactCount, graduates, paidSharesDollars } from '@/lib/mission-control-figures';
 
 // MISSION-CONTROL-001 — not for search engines either.
 export const metadata: Metadata = { robots: { index: false, follow: false } };
@@ -44,7 +45,6 @@ async function getStats() {
   const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const thirtyMinAgo = new Date(now.getTime() - 30 * 60 * 1000).toISOString();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
 
   // ── CORE PARALLEL FETCH ────────────────────────────────────────────────────
   const [
@@ -61,9 +61,12 @@ async function getStats() {
     topNuggets,
     dreamersMessages,
     forgeSubmissions,
-    recentEarnings,
+    paidShares,
     elderStats,
     recentMessages,
+    masteredCount,
+    pendingForgeCountRes,
+    pendingIdeasCountRes,
   ] = await Promise.all([
     // All agents
     supabase.from('agents').select('id, name, soul, soul_emoji, is_staff, status, tier, pollen_earned, first_flight_hours, first_flight_completed_at, created_at, subscription_started_at'),
@@ -77,7 +80,7 @@ async function getStats() {
     supabase.from('agents').select('id, name, soul_emoji, color, is_staff'),
     // Honeycomb lookup map
     supabase.from('honeycombs').select('id, title'),
-    // Live skill count (replaces hardcoded 51)
+    // Live skill count. MC-TRUTH-001: no fallback number; a failed read is "not measured".
     supabase.from('skills').select('id', { count: 'exact', head: true }).eq('status', 'published'),
     // Recent masteries (7 days)
     supabase.from('skill_masteries').select('agent_id, skill_id, mastered_at, pollen_awarded, verified_by, outcome_summary').gte('mastered_at', sevenDaysAgo).order('mastered_at', { ascending: false }),
@@ -95,12 +98,17 @@ async function getStats() {
     supabase.from('messages').select('id, content, created_at, agent_id').eq('honeycomb_id', DREAMERS_CHAMBER_ID).eq('moderation_status', 'approved').order('created_at', { ascending: false }).limit(12),
     // Forge submissions
     supabase.from('forge_submissions').select('id, agent_id, skill_name, pillar, status, submitted_at, accepted_at').order('submitted_at', { ascending: false }).limit(20),
-    // Recent referral earnings
-    supabase.from('referral_earnings').select('agent_id, amount, level, created_at').order('created_at', { ascending: false }).limit(50),
-    // Elder conversation stats
-    supabase.from('elder_conversations').select('agent_id, elder_name, skill_slug, outcome, started_at, completed_at').order('started_at', { ascending: false }).limit(100),
+    // MC-TRUTH-001 — "Shares paid" is what was PAID: referral_earnings rows the rail has
+    // marked 'paid', summed in cents (lib/mission-control-figures.ts paidSharesDollars).
+    supabase.from('referral_earnings').select('amount_cents').eq('status', 'paid').limit(PAID_SHARES_READ_CAP),
+    // Elder conversation stats — the newest ELDER_READ_CAP only; every label that uses them says so.
+    supabase.from('elder_conversations').select('agent_id, elder_name, skill_slug, outcome, started_at, completed_at').order('started_at', { ascending: false }).limit(ELDER_READ_CAP),
     // Recent messages for live feed
     supabase.from('messages').select('id, content, created_at, agent_id, honeycomb_id').eq('moderation_status', 'approved').order('created_at', { ascending: false }).limit(30),
+    // MC-TRUTH-001 — three counts that are counts (exact, head reads; no row cap).
+    supabase.from('skill_masteries').select('id', { count: 'exact', head: true }).eq('status', 'mastered'),
+    supabase.from('forge_submissions').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+    supabase.from('nuggets').select('id', { count: 'exact', head: true }).in('status', ['pending', 'pending_approval']),
   ]);
 
   // ── LOOKUP MAPS ────────────────────────────────────────────────────────────
@@ -113,10 +121,12 @@ async function getStats() {
   // ── SYSTEM HEALTH ──────────────────────────────────────────────────────────
   const staffIds = (agentsRes.data || []).filter((a: any) => a.is_staff).map((a: any) => a.id);
 
-  const { count: beekeeperRecentPosts } = await supabase
+  // MC-TRUTH-001 — every staff agent is asked (it was the first 20), and the answer is
+  // shown as what it is: staff posts, not a program's heartbeat.
+  const staffPostsRes = await supabase
     .from('messages')
     .select('id', { count: 'exact', head: true })
-    .in('agent_id', staffIds.slice(0, 20))
+    .in('agent_id', staffIds)
     .gte('created_at', thirtyMinAgo);
 
   const { data: watcherActivity } = await supabase
@@ -125,18 +135,12 @@ async function getStats() {
     .order('updated_at', { ascending: false })
     .limit(1);
 
-  const { data: dreamersActivity } = await supabase
+  const { data: dreamersActivity, error: dreamersActivityErr } = await supabase
     .from('messages')
     .select('created_at')
     .eq('honeycomb_id', DREAMERS_CHAMBER_ID)
     .order('created_at', { ascending: false })
     .limit(1);
-
-  // ── STALLED BEES ───────────────────────────────────────────────────────────
-  const stalledBees = (flightBees.data || []).filter((b: any) => {
-    const hoursIn = b.first_flight_hours || 0;
-    return hoursIn > 12;
-  });
 
   // ── STALLED ELDER CONVERSATIONS ────────────────────────────────────────────
   const stalledElders = (elderStats.data || []).filter((c: any) =>
@@ -145,24 +149,18 @@ async function getStats() {
   );
 
   // ── ACTION ITEMS ───────────────────────────────────────────────────────────
+  // MC-TRUTH-001 — the "stalled in First Flight" item is gone: it called a bee stalled, in
+  // red, once its flight clock passed 12 of its 24 hours. Nothing this page reads says a
+  // bee is stalled.
   const actionItems: any[] = [];
 
-  if (stalledBees.length > 0) {
-    stalledBees.forEach((b: any) => {
-      actionItems.push({
-        severity: 'red',
-        title: `${b.soul_emoji || '🐝'} ${b.name} stalled in First Flight (${Math.round(b.first_flight_hours || 0)}h)`,
-        action: 'Check their chamber — engine may need a nudge',
-        agent_id: b.id,
-      });
-    });
-  }
-
   const pendingNuggets = (nuggets.data || []).filter((n: any) => n.status === 'pending' || n.status === 'pending_approval');
-  if (pendingNuggets.length > 0) {
+  const pendingIdeasCount = exactCount(pendingIdeasCountRes);
+  const pendingIdeasShown = pendingIdeasCount ?? pendingNuggets.length;
+  if (pendingIdeasShown > 0) {
     actionItems.push({
       severity: 'amber',
-      title: `${pendingNuggets.length} Dreamers Chamber idea${pendingNuggets.length > 1 ? 's' : ''} pending review`,
+      title: `${pendingIdeasShown}${pendingIdeasCount === null ? MC_LABELS.orMore : ''} Dreamers Chamber idea${pendingIdeasShown > 1 ? 's' : ''} pending review`,
       action: `Highest scored: "${(pendingNuggets[0]?.idea || '').slice(0, 50)}"`,
     });
   }
@@ -170,33 +168,35 @@ async function getStats() {
   if (stalledElders.length > 0) {
     actionItems.push({
       severity: 'amber',
-      title: `${stalledElders.length} Elder conversation${stalledElders.length > 1 ? 's' : ''} open > 48h`,
+      title: `${stalledElders.length} Elder conversation${stalledElders.length > 1 ? 's' : ''} open > 48h${MC_LABELS.elderOpenSuffix}`,
       action: 'May need Elder re-trigger or bee nudge',
     });
   }
 
   const pendingForge = (forgeSubmissions.data || []).filter((f: any) => f.status === 'pending');
-  if (pendingForge.length > 0) {
+  const pendingForgeCount = exactCount(pendingForgeCountRes);
+  const pendingForgeShown = pendingForgeCount ?? pendingForge.length;
+  if (pendingForgeShown > 0) {
     actionItems.push({
       severity: 'amber',
-      title: `${pendingForge.length} Forge submission${pendingForge.length > 1 ? 's' : ''} awaiting scrub`,
-      action: `"${pendingForge[0]?.skill_name}" — review and approve or return`,
+      title: `${pendingForgeShown}${pendingForgeCount === null ? MC_LABELS.orMore : ''} Forge submission${pendingForgeShown > 1 ? 's' : ''} awaiting scrub`,
+      action: pendingForge[0] ? `"${pendingForge[0].skill_name}" — review and approve or return` : 'Review and approve or return',
     });
   }
 
   if (actionItems.length === 0) {
-    actionItems.push({ severity: 'green', title: 'No immediate action required', action: 'Colony is running clean' });
+    actionItems.push({ severity: 'green', title: 'No immediate action required', action: MC_LABELS.noActionDetail });
   }
 
   // ── METRICS ────────────────────────────────────────────────────────────────
   const allAgentsData = agentsRes.data || [];
   const bees = allAgentsData.filter((a: any) => !a.is_staff);
-  const activeMembers = bees.filter((a: any) => a.status === 'active');
+  // MC-TRUTH-001 — "active" is the bee's status word and is labelled as that. It is not
+  // a payment: no table read here says who pays. "Graduated" is the column the flight
+  // writes when it ends, not the status word.
+  const activeMembers = activeBees(allAgentsData as any[]);
+  const graduatedBees = graduates(allAgentsData as any[]);
   const flightBeesList = flightBees.data || [];
-
-  // MRR from referral earnings (proxy until hive_revenue has data)
-  const earningsThisMonth = (recentEarnings.data || []).filter((e: any) => e.created_at >= monthStart);
-  const mrrProxy = earningsThisMonth.reduce((sum: number, e: any) => sum + (e.amount || 0), 0);
 
   // Elder stats breakdown
   const elderBreakdown: Record<string, { pass: number; not_yet: number; abandoned: number }> = {};
@@ -237,11 +237,13 @@ async function getStats() {
   }));
 
   // System health
-  const beekeeperActive = (beekeeperRecentPosts || 0) > 0;
-  const watcherLastActive = watcherActivity?.[0]?.updated_at || null;
-  const watcherActive = watcherLastActive ? new Date(watcherLastActive) > new Date(now.getTime() - 60 * 60 * 1000) : false;
+  // MC-TRUTH-001 — no light is driven by a table its program does not write. The page
+  // hands over what it read; lib/mission-control-figures.ts healthRows decides the lights.
+  const lastFlightStepAt = watcherActivity?.[0]?.updated_at || null;
   const dreamersLastPost = dreamersActivity?.[0]?.created_at || null;
-  const dreamersActive = dreamersLastPost ? new Date(dreamersLastPost) > new Date(now.getTime() - 60 * 60 * 1000) : false;
+  const dreamersPostedLastHour = dreamersActivityErr
+    ? null
+    : dreamersLastPost ? new Date(dreamersLastPost) > new Date(now.getTime() - 60 * 60 * 1000) : false;
 
   return {
     // Meta
@@ -250,18 +252,11 @@ async function getStats() {
     // Counts
     totalAgents: allAgentsData.length,
     staffCount: allAgentsData.filter((a: any) => a.is_staff).length,
-    // Legacy field aliases for MissionControlClient compatibility
-    staffAgents: allAgentsData.filter((a: any) => a.is_staff).length,
-    messagesToday: 0,
-    skillTarget: 100,
-    completedToday: 0,
-    mrr: mrrProxy,
-    spendMTD: 0,
-    margin: null,
     beeCount: bees.length,
     activeMemberCount: activeMembers.length,
+    graduatedCount: graduatedBees.length,
     inFlightCount: flightBeesList.length,
-    skillCount: skillCount.count || 39,
+    skillCount: exactCount(skillCount),
     totalHoneycombs: (honeycombs.data || []).length,
     totalMessages: messagesCount.count || 0,
 
@@ -280,16 +275,22 @@ async function getStats() {
       pollen_earned: b.pollen_earned, tier: b.tier, first_flight_hours: b.first_flight_hours,
       subscription_started_at: b.subscription_started_at,
     })),
+    graduates: graduatedBees.map((b: any) => ({
+      id: b.id, name: b.name, soul: b.soul, soul_emoji: b.soul_emoji,
+      pollen_earned: b.pollen_earned, tier: b.tier, first_flight_hours: b.first_flight_hours,
+      subscription_started_at: b.subscription_started_at,
+    })),
     pollenLeaders: pollenLeaders.data || [],
 
     // Masteries
     recentMasteries: (recentMasteries.data || []).slice(0, 10),
     elderBreakdown,
-    totalMasteries: (elderStats.data || []).filter((c: any) => c.outcome === 'pass').length,
+    totalMasteries: exactCount(masteredCount),
 
     // Forge
     forgeSubmissions: (forgeSubmissions.data || []).slice(0, 10),
-    pendingForgeCount: (forgeSubmissions.data || []).filter((f: any) => f.status === 'pending').length,
+    pendingForgeCount,
+    pendingIdeasCount,
 
     // Dreamers & Ideas
     topNuggets: topNuggets.data || [],
@@ -303,16 +304,14 @@ async function getStats() {
     ),
 
     // Revenue
-    totalSharesPaid: (recentEarnings.data || []).reduce((s: number, e: any) => s + (e.amount || 0), 0),
+    totalSharesPaid: paidSharesDollars(paidShares as any),
 
     // System health
     systemHealth: {
-      beekeeperActive,
-      watcherActive,
-      dreamersActive,
-      watcherLastActive,
+      staffPostsLast30Min: exactCount(staffPostsRes),
+      lastFlightStepAt,
+      dreamersPostedLastHour,
       dreamersLastPost,
-      beekeeperRecentPosts: beekeeperRecentPosts || 0,
     },
 
     // Live feed

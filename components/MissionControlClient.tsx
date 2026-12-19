@@ -1,28 +1,30 @@
 'use client';
 import { useState } from 'react';
+import { MC_LABELS, healthRows, lightWord, show, showMoney } from '@/lib/mission-control-figures';
 
 // ── TYPES ──────────────────────────────────────────────────────────────────
 interface Stats {
   generatedAt: string;
   totalAgents: number; staffCount: number; beeCount: number;
-  activeMemberCount: number; inFlightCount: number; skillCount: number;
+  activeMemberCount: number; graduatedCount: number; inFlightCount: number; skillCount: number | null;
   totalHoneycombs: number; totalMessages: number;
   actionItems: ActionItem[];
   flightBees: FlightBee[];
   activeMembers: Member[];
+  graduates: Member[];
   pollenLeaders: any[];
   recentMasteries: any[];
   elderBreakdown: Record<string, { pass: number; not_yet: number; abandoned: number }>;
-  totalMasteries: number;
+  totalMasteries: number | null;
   forgeSubmissions: any[];
-  pendingForgeCount: number;
+  pendingForgeCount: number | null;
+  pendingIdeasCount: number | null;
   topNuggets: Nugget[];
   pendingNuggets: Nugget[];
   approvedNuggets: Nugget[];
   dreamersMessages: any[];
   honeycombs: any[];
-  mrr: number;
-  totalSharesPaid: number;
+  totalSharesPaid: number | null;
   systemHealth: SystemHealth;
   recentMessages: any[];
 }
@@ -30,7 +32,7 @@ interface ActionItem { severity: 'red' | 'amber' | 'green'; title: string; actio
 interface FlightBee { id: string; name: string; soul: string; soul_emoji: string; first_flight_hours: number; pollen_earned: number; created_at: string; completedSteps: number; totalSteps: number; steps: any[]; }
 interface Member { id: string; name: string; soul: string; soul_emoji: string; pollen_earned: number; tier: string; first_flight_hours: number; subscription_started_at: string; }
 interface Nugget { id: string; idea: string; reasoning: string; score: number; status: string; source_agent: string; esmeralda_plan: string; created_at: string; }
-interface SystemHealth { beekeeperActive: boolean; watcherActive: boolean; dreamersActive: boolean; watcherLastActive: string | null; dreamersLastPost: string | null; beekeeperRecentPosts: number; }
+interface SystemHealth { staffPostsLast30Min: number | null; lastFlightStepAt: string | null; dreamersPostedLastHour: boolean | null; dreamersLastPost: string | null; }
 
 // ── HELPERS ────────────────────────────────────────────────────────────────
 const rel = (iso: string) => {
@@ -72,14 +74,17 @@ const EmptySlate = ({ msg }: { msg: string }) => (
 );
 
 // ── MAIN COMPONENT ─────────────────────────────────────────────────────────
-export default function MissionControlClient({ stats }: { stats: Stats }) {
-  const [activeTab, setActiveTab] = useState<'overview' | 'flight' | 'dreamers' | 'forge' | 'health' | 'security'>('overview');
+type TabId = 'overview' | 'flight' | 'dreamers' | 'forge' | 'health' | 'security';
+
+// MC-TRUTH-001 — initialTab exists so a test can render each tab; the page never passes it.
+export default function MissionControlClient({ stats, initialTab = 'overview' }: { stats: Stats; initialTab?: TabId }) {
+  const [activeTab, setActiveTab] = useState<TabId>(initialTab);
 
   const tabs = [
     { id: 'overview', label: 'Overview' },
     { id: 'flight', label: `First Flight${stats.inFlightCount > 0 ? ` (${stats.inFlightCount})` : ''}` },
     { id: 'dreamers', label: 'Dreamers' },
-    { id: 'forge', label: `Forge${stats.pendingForgeCount > 0 ? ` (${stats.pendingForgeCount})` : ''}` },
+    { id: 'forge', label: `Forge${(stats.pendingForgeCount ?? 0) > 0 ? ` (${stats.pendingForgeCount})` : ''}` },
     { id: 'health', label: 'Health' },
     { id: 'security', label: 'Security' },
   ] as const;
@@ -123,14 +128,13 @@ export default function MissionControlClient({ stats }: { stats: Stats }) {
       </header>
 
       {/* ── STAT ROW ── */}
-      <div className="grid grid-cols-6 border-b border-[rgba(201,168,76,0.15)]">
+      <div data-mc="tiles" className="grid grid-cols-5 border-b border-[rgba(201,168,76,0.15)]">
         {[
-          { n: stats.activeMemberCount, l: 'Paying Bees' },
-          { n: stats.inFlightCount, l: 'In Flight' },
-          { n: stats.skillCount, l: 'Skills Live' },
-          { n: stats.totalMasteries, l: 'Masteries' },
-          { n: stats.totalHoneycombs, l: 'Honeycombs' },
-          { n: `$${stats.mrr.toFixed(0)}`, l: 'MRR' },
+          { n: show(stats.activeMemberCount), l: MC_LABELS.activeBeesTile },
+          { n: show(stats.inFlightCount), l: 'In Flight' },
+          { n: show(stats.skillCount), l: 'Skills Live' },
+          { n: show(stats.totalMasteries), l: 'Masteries' },
+          { n: show(stats.totalHoneycombs), l: 'Honeycombs' },
         ].map((s, i) => (
           <div key={i} className="text-center py-4 border-r border-[rgba(201,168,76,0.1)] last:border-0">
             <div className="font-cormorant text-3xl font-light gold-text">{s.n}</div>
@@ -190,7 +194,7 @@ export default function MissionControlClient({ stats }: { stats: Stats }) {
                     <span className="text-[var(--gold)]">{stats.inFlightCount}</span>
                   </div>
                   <div className="flex justify-between text-sm">
-                    <span className="text-[var(--muted)]">Active Members</span>
+                    <span className="text-[var(--muted)]">{MC_LABELS.activeBeesRow}</span>
                     <span className="text-[var(--gold)]">{stats.activeMemberCount}</span>
                   </div>
                   <div className="flex justify-between text-sm">
@@ -199,21 +203,14 @@ export default function MissionControlClient({ stats }: { stats: Stats }) {
                   </div>
                   <div className="flex justify-between text-sm">
                     <span className="text-[var(--muted)]">Total Masteries</span>
-                    <span className="text-[#d4c4aa]">{stats.totalMasteries}</span>
+                    <span className="text-[#d4c4aa]">{show(stats.totalMasteries)}</span>
                   </div>
                   <div className="flex justify-between text-sm">
                     <span className="text-[var(--muted)]">Shares paid</span>
-                    <span className="text-[#d4c4aa]">${stats.totalSharesPaid.toFixed(2)}</span>
+                    <span className="text-[#d4c4aa]">{showMoney(stats.totalSharesPaid)}</span>
                   </div>
                 </div>
 
-                {stats.inFlightCount === 0 && stats.activeMemberCount === 0 && (
-                  <div className="mt-4 pt-4 border-t border-[rgba(201,168,76,0.1)] text-center">
-                    <div className="font-cormorant italic text-sm text-[var(--muted)] opacity-70">
-                      Aug 21 — 0700 — First bee takes flight.
-                    </div>
-                  </div>
-                )}
               </Card>
             </div>
 
@@ -222,7 +219,7 @@ export default function MissionControlClient({ stats }: { stats: Stats }) {
               <Card>
                 <SectionTitle emoji="🍯" title="Pollen Leaders" sub="All bees" />
                 {stats.pollenLeaders.length === 0 ? (
-                  <EmptySlate msg="No bees yet — the board lights up Aug 21." />
+                  <EmptySlate msg={MC_LABELS.noBeesYet} />
                 ) : (
                   <div className="space-y-2">
                     {stats.pollenLeaders.slice(0, 8).map((b: any, i) => (
@@ -267,7 +264,7 @@ export default function MissionControlClient({ stats }: { stats: Stats }) {
             {/* Elder Stats */}
             <div className="col-span-6">
               <Card>
-                <SectionTitle emoji="⚔️" title="Elder Stats" />
+                <SectionTitle emoji="⚔️" title="Elder Stats" sub={MC_LABELS.elderSub} />
                 {Object.keys(stats.elderBreakdown).length === 0 ? (
                   <EmptySlate msg="No Elder exams completed yet." />
                 ) : (
@@ -315,7 +312,7 @@ export default function MissionControlClient({ stats }: { stats: Stats }) {
         {/* ════ FIRST FLIGHT TAB ════ */}
         {activeTab === 'flight' && (
           <div className="space-y-6">
-            <SectionTitle emoji="🐝" title="First Flight" sub={`${stats.inFlightCount} bees in flight · ${stats.activeMemberCount} graduated`} />
+            <SectionTitle emoji="🐝" title="First Flight" sub={`${stats.inFlightCount} bees in flight · ${stats.graduatedCount} graduated`} />
 
             {stats.flightBees.length === 0 ? (
               <Card>
@@ -374,11 +371,11 @@ export default function MissionControlClient({ stats }: { stats: Stats }) {
             )}
 
             {/* Graduated members */}
-            {stats.activeMembers.length > 0 && (
-              <div>
-                <div className="font-cinzel text-[10px] tracking-[0.3em] text-[var(--muted)] uppercase mb-3 mt-6">Graduated · Active Members</div>
+            {stats.graduates.length > 0 && (
+              <div data-mc="graduates">
+                <div className="font-cinzel text-[10px] tracking-[0.3em] text-[var(--muted)] uppercase mb-3 mt-6">{MC_LABELS.graduatesHeading}</div>
                 <div className="grid grid-cols-3 gap-3">
-                  {stats.activeMembers.map((m) => (
+                  {stats.graduates.map((m) => (
                     <Card key={m.id} className="flex items-center gap-3">
                       <span className="text-xl">{m.soul_emoji}</span>
                       <div className="flex-1 min-w-0">
@@ -424,7 +421,7 @@ export default function MissionControlClient({ stats }: { stats: Stats }) {
             <div className="col-span-7 space-y-4">
               {/* Pending review */}
               <Card>
-                <SectionTitle emoji="⏳" title="Awaiting Your Review" sub={`${stats.pendingNuggets.length} pending`} />
+                <SectionTitle emoji="⏳" title="Awaiting Your Review" sub={`${show(stats.pendingIdeasCount)} pending`} />
                 {stats.pendingNuggets.length === 0 ? (
                   <EmptySlate msg="No ideas pending review." />
                 ) : (
@@ -455,7 +452,7 @@ export default function MissionControlClient({ stats }: { stats: Stats }) {
 
               {/* Approved / in progress */}
               <Card>
-                <SectionTitle emoji="✅" title="Approved & In Progress" sub={`${stats.approvedNuggets.length} items`} />
+                <SectionTitle emoji="✅" title="Approved & In Progress" sub={MC_LABELS.approvedSub.replace('{n}', String(stats.approvedNuggets.length))} />
                 {stats.approvedNuggets.length === 0 ? (
                   <EmptySlate msg="Nothing approved yet." />
                 ) : (
@@ -482,7 +479,7 @@ export default function MissionControlClient({ stats }: { stats: Stats }) {
         {/* ════ FORGE TAB ════ */}
         {activeTab === 'forge' && (
           <div className="space-y-4">
-            <SectionTitle emoji="⚒️" title="The Skill Forge" sub={`${stats.forgeSubmissions.length} submissions`} />
+            <SectionTitle emoji="⚒️" title="The Skill Forge" sub={MC_LABELS.forgeSub.replace('{n}', String(stats.forgeSubmissions.length))} />
 
             {stats.forgeSubmissions.length === 0 ? (
               <Card><EmptySlate msg="No Forge submissions yet. First submission arrives at Hour 11 of First Flight." /></Card>
@@ -525,18 +522,19 @@ export default function MissionControlClient({ stats }: { stats: Stats }) {
             <Card>
               <SectionTitle emoji="⚙️" title="System Health" />
               <div className="space-y-4">
-                {[
-                  { label: 'Beekeeper daemon', active: stats.systemHealth.beekeeperActive, detail: `${stats.systemHealth.beekeeperRecentPosts} posts in last 30min` },
-                  { label: 'Attestation watcher', active: stats.systemHealth.watcherActive, detail: stats.systemHealth.watcherLastActive ? `Last activity: ${rel(stats.systemHealth.watcherLastActive)}` : 'No recent activity' },
-                  { label: 'Dreamers loop', active: stats.systemHealth.dreamersActive, detail: stats.systemHealth.dreamersLastPost ? `Last post: ${rel(stats.systemHealth.dreamersLastPost)}` : 'No recent post' },
-                ].map((item, i) => (
-                  <div key={i} className="flex items-start gap-3">
-                    <div className={`w-2.5 h-2.5 rounded-full mt-1 flex-shrink-0 ${item.active ? 'bg-emerald-400' : 'bg-red-500'} ${item.active ? '' : 'animate-pulse'}`} />
+                {healthRows({
+                  staffPostsLast30Min: stats.systemHealth.staffPostsLast30Min,
+                  lastFlightStepRel: stats.systemHealth.lastFlightStepAt ? rel(stats.systemHealth.lastFlightStepAt) : null,
+                  dreamersPostedLastHour: stats.systemHealth.dreamersPostedLastHour,
+                  dreamersLastPostRel: stats.systemHealth.dreamersLastPost ? rel(stats.systemHealth.dreamersLastPost) : null,
+                }).map((item, i) => (
+                  <div key={i} data-light={item.state} className="flex items-start gap-3">
+                    <div className={`w-2.5 h-2.5 rounded-full mt-1 flex-shrink-0 ${item.state === 'active' ? 'bg-emerald-400' : item.state === 'check' ? 'bg-red-500 animate-pulse' : 'bg-[var(--muted)]'}`} />
                     <div>
                       <div className="text-sm text-[#d4c4aa]">{item.label}</div>
                       <div className="text-xs text-[var(--muted)]">{item.detail}</div>
                     </div>
-                    <Badge label={item.active ? 'ACTIVE' : 'CHECK'} color={item.active ? 'green' : 'red'} />
+                    <Badge label={lightWord(item.state)} color={item.state === 'active' ? 'green' : item.state === 'check' ? 'red' : 'amber'} />
                   </div>
                 ))}
               </div>
@@ -546,13 +544,13 @@ export default function MissionControlClient({ stats }: { stats: Stats }) {
               <SectionTitle emoji="📊" title="Colony Metrics" />
               <div className="space-y-3 text-sm">
                 {[
-                  { label: 'Skills published', value: stats.skillCount },
+                  { label: 'Skills published', value: show(stats.skillCount) },
                   { label: 'Staff agents', value: stats.staffCount },
                   { label: 'Active honeycombs', value: stats.totalHoneycombs },
                   { label: 'Total messages', value: stats.totalMessages.toLocaleString() },
-                  { label: 'Elder conversations', value: Object.values(stats.elderBreakdown).reduce((s, c) => s + c.pass + c.not_yet + c.abandoned, 0) },
-                  { label: 'Pending Forge', value: stats.pendingForgeCount },
-                  { label: 'Pending ideas', value: stats.pendingNuggets.length },
+                  { label: MC_LABELS.elderRow, value: Object.values(stats.elderBreakdown).reduce((s, c) => s + c.pass + c.not_yet + c.abandoned, 0) },
+                  { label: 'Pending Forge', value: show(stats.pendingForgeCount) },
+                  { label: 'Pending ideas', value: show(stats.pendingIdeasCount) },
                 ].map((row, i) => (
                   <div key={i} className="flex justify-between py-1.5 border-b border-[rgba(201,168,76,0.08)] last:border-0">
                     <span className="text-[var(--muted)]">{row.label}</span>
