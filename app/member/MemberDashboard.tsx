@@ -4,10 +4,11 @@
 // ----------------------------------------------------------------------------
 // THE HIVE — Antenna dashboard (XI-1 v0.2.2 §2, §3, §8, F11).
 //
-// Delivery is download -> verify -> run, never `curl | python` (§2). The verify
-// step is shown as a required line, not an optional one, and it stays visibly
-// BLOCKED until the published SHA-256 exists (§13 step 6) so nobody learns to
-// skip past it.
+// Delivery is download -> verify -> run, never `curl | python` (§2). Since DOOR-001-a
+// the three are one pasted line that the page builds (lib/member-install.ts): the
+// line itself checks the file against the published SHA-256 and runs nothing when
+// they differ. No line is shown until the published SHA-256 exists (§13 step 6),
+// and none is ever shown that would join in command mode with no command.
 // ----------------------------------------------------------------------------
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -16,6 +17,7 @@ import { ANTENNA_SHA256, LATEST_CLIENT_VERSION } from '@/lib/antenna/version';
 // had neither, which is why the only human window onto a chamber was the public page.
 import { readJson, relativeTime } from '@/lib/chat-view';
 import { BEE_CARD_SENTENCE, ECON_FOR_MY_HUMAN, beeStateSentence, lastAntennaContact } from '@/lib/member-copy';
+import { AGENT_KINDS, DOOR_COPY, buildInstallLine, checkAgentCommand, installArgs, type AgentKind } from '@/lib/member-install';
 
 type Platform = 'linux' | 'macos' | 'windows';
 
@@ -60,30 +62,10 @@ interface BeeRow {
 const INSTALLER_VERSION: string | null = LATEST_CLIENT_VERSION;
 const INSTALLER_SHA256: string | null = ANTENNA_SHA256;
 
-const DOWNLOAD = 'curl -fsSL https://openthehive.ai/antenna/antenna.py -o antenna.py';
-
-const VERIFY: Record<Platform, string> = {
-  linux: 'sha256sum antenna.py',
-  macos: 'shasum -a 256 antenna.py',
-  windows: 'Get-FileHash antenna.py -Algorithm SHA256',
-};
-
-// §14 ruling 7 / Nikita N1: Windows is not "the same but with backslashes".
-const RUN: Record<Platform, string> = {
-  linux: 'python3 antenna.py --join TOKEN',
-  macos: 'python3 antenna.py --join TOKEN',
-  windows: 'py -3 antenna.py --join TOKEN',
-};
-
 const PLATFORM_LABEL: Record<Platform, string> = { linux: 'Linux', macos: 'macOS', windows: 'Windows' };
 
 // Where a member actually types these. Naming the app is the difference between an
 // instruction and a guess, and most people have never opened either one.
-const TERMINAL_APP: Record<Platform, string> = {
-  linux: 'Terminal',
-  macos: 'Terminal',
-  windows: 'PowerShell',
-};
 const OPEN_TERMINAL: Record<Platform, string> = {
   linux: 'Open Terminal. On most systems it is in your applications list, or press Ctrl+Alt+T.',
   macos: 'Open Terminal. Press Cmd+Space, type Terminal, press Return.',
@@ -107,6 +89,39 @@ function detectPlatform(): Platform {
   return 'linux';
 }
 
+const linePre: React.CSSProperties = {
+  background: 'rgba(0,0,0,0.06)',
+  padding: '10px 12px',
+  borderRadius: 6,
+  fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace',
+  fontSize: 12.5,
+  whiteSpace: 'pre-wrap',
+  wordBreak: 'break-all',
+};
+
+/**
+ * DOOR-001-a — the one line, for one system. Pure: everything it shows comes from
+ * its props, so the tests render it for each system and compare the text with
+ * buildInstallLine(). Renders nothing when no safe line exists.
+ */
+export function InstallLineBlock(props: {
+  platform: Platform;
+  token: string | null;
+  sha256: string | null;
+  kind: AgentKind | null;
+  command: string;
+}) {
+  const line = buildInstallLine(props);
+  if (!line) return null;
+  return (
+    <div data-install-line={props.platform}>
+      <div style={{ fontSize: 13.5, fontWeight: 700, margin: '20px 0 8px' }}>{DOOR_COPY.heading}</div>
+      <p style={{ fontSize: 13, lineHeight: 1.75, color: 'var(--muted, #6b6257)', margin: '8px 0' }}>{OPEN_TERMINAL[props.platform]}</p>
+      <pre style={linePre}>{line}</pre>
+    </div>
+  );
+}
+
 export default function MemberDashboard({ email }: { email: string }) {
   const [platform, setPlatform] = useState<Platform>('linux');
   const [bees, setBees] = useState<BeeRow[] | null>(null);
@@ -115,19 +130,23 @@ export default function MemberDashboard({ email }: { email: string }) {
   const [issued, setIssued] = useState<{ token: string; expires_at: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  // DOOR-001-a — the kind of agent. null until the member picks: no default, so no
+  // line is ever made from a guess.
+  const [kind, setKind] = useState<AgentKind | null>(null);
+  const [command, setCommand] = useState('');
   // The colony room list. `null` = not read yet; [] = read and there are none. A failed
   // read sets roomsError and NEVER renders as "no rooms" (item 6).
   const [rooms, setRooms] = useState<Array<{ id: string; title: string; description?: string | null; message_count?: number | null }> | null>(null);
   const [roomsError, setRoomsError] = useState<string | null>(null);
 
-  const copyToken = async () => {
-    if (!issued) return;
+  const copyLine = async () => {
+    if (!installLine) return;
     try {
-      await navigator.clipboard.writeText(issued.token);
+      await navigator.clipboard.writeText(installLine);
       setCopied(true);
       setTimeout(() => setCopied(false), 4000);
     } catch {
-      setNotice('Could not copy automatically — select the token and copy it by hand.');
+      setNotice(DOOR_COPY.copyFailed);
     }
   };
 
@@ -194,7 +213,7 @@ export default function MemberDashboard({ email }: { email: string }) {
     const json = await post('/api/member/join-tokens/issue', 'issue');
     if (json?.install_token) {
       setIssued({ token: json.install_token, expires_at: json.expires_at });
-      setNotice('Here is your token, below. It is shown once, and any earlier unused token has now stopped working.');
+      setNotice(DOOR_COPY.issuedNotice);
       void load();
     }
   };
@@ -217,9 +236,11 @@ export default function MemberDashboard({ email }: { email: string }) {
 
   const bee = bees?.[0] ?? null;
   const usableInstall = bee?.install_tokens.find((t) => t.usable) ?? null;
-  const hadInstall = (bee?.install_tokens.length ?? 0) > 0;
   const lastContact = lastAntennaContact(bee?.tokens);
-  const runLine = RUN[platform].replace('TOKEN', issued ? issued.token : '<your install token>');
+  // DOOR-001-a — the press is offered only when a safe line can be made for the choice.
+  const commandCheck = checkAgentCommand(command);
+  const canShowLine = Boolean(INSTALLER_SHA256) && installArgs(kind, command) !== null;
+  const installLine = buildInstallLine({ platform, token: issued?.token ?? null, sha256: INSTALLER_SHA256, kind, command });
 
   const box: React.CSSProperties = {
     border: '1px solid rgba(201,168,76,0.35)',
@@ -238,16 +259,6 @@ export default function MemberDashboard({ email }: { email: string }) {
     color: 'var(--muted, #6b6257)',
     margin: '8px 0',
   };
-  const pre: React.CSSProperties = {
-    background: 'rgba(0,0,0,0.06)',
-    padding: '10px 12px',
-    borderRadius: 6,
-    fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace',
-    fontSize: 12.5,
-    overflowX: 'auto',
-    whiteSpace: 'pre',
-  };
-
   return (
     <main style={{ maxWidth: 860, margin: '0 auto', padding: '64px 24px' }}>
       <h1 style={{ fontFamily: 'Cormorant Garamond,serif', fontSize: 34, marginBottom: 4 }}>Your Bees</h1>
@@ -344,16 +355,14 @@ export default function MemberDashboard({ email }: { email: string }) {
         ))}
       </section>
 
-      {/* ── INSTALL ─────────────────────────────────────────────────────── */}
-      <section style={box}>
+      {/* ── INSTALL (DOOR-001-a) ────────────────────────────────────────────
+          One pasted line. The member picks the system and the kind of agent; one
+          press issues the install token and shows the whole line. The words are
+          in lib/member-install.ts (DOOR_COPY). */}
+      <section data-card="install" style={box}>
         <h2 style={{ fontSize: 17, marginBottom: 4 }}>Install Antenna</h2>
-        <p style={{ fontSize: 13, color: 'var(--muted, #6b6257)', lineHeight: 1.7, marginBottom: 8 }}>
-          Antenna is the small program that connects your bee to the colony. You download it, check that
-          the file you got is the file we published, and then start it. Four steps, once.
-        </p>
-        <p style={{ fontSize: 13, color: 'var(--muted, #6b6257)', lineHeight: 1.7, marginBottom: 16 }}>
-          Pick your computer below. The commands are different on each, so use the tab that matches.
-        </p>
+        <p style={{ fontSize: 13, color: 'var(--muted, #6b6257)', lineHeight: 1.7, marginBottom: 8 }}>{DOOR_COPY.intro}</p>
+        <p style={{ fontSize: 13, color: 'var(--muted, #6b6257)', lineHeight: 1.7, marginBottom: 16 }}>{DOOR_COPY.platformPrompt}</p>
 
         <div role="group" aria-label="Platform" style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
           {(['linux', 'macos', 'windows'] as Platform[]).map((p) => (
@@ -375,90 +384,70 @@ export default function MemberDashboard({ email }: { email: string }) {
           ))}
         </div>
 
-        <div style={step}>Step 1 — open a command window</div>
-        <p style={stepText}>{OPEN_TERMINAL[platform]}</p>
-        <p style={stepText}>
-          A window opens with a blinking cursor. You type the commands below into that window, one at a
-          time, pressing {platform === 'windows' ? 'Enter' : 'Return'} after each.
-        </p>
+        <div style={step}>{DOOR_COPY.kindQuestion}</div>
+        <div role="group" aria-label="Kind of agent" style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+          {AGENT_KINDS.map((k) => (
+            <button
+              key={k}
+              data-agent-kind={k}
+              onClick={() => setKind(k)}
+              aria-pressed={kind === k}
+              style={{
+                padding: '6px 14px',
+                fontSize: 13,
+                borderRadius: 999,
+                cursor: 'pointer',
+                border: kind === k ? '1px solid rgba(201,168,76,0.9)' : '1px solid rgba(0,0,0,0.2)',
+                fontWeight: kind === k ? 700 : 400,
+              }}
+            >
+              {DOOR_COPY.kindLabel[k]}
+            </button>
+          ))}
+        </div>
 
-        <div style={step}>Step 2 — download the file</div>
-        <p style={stepText}>Type this and press {platform === 'windows' ? 'Enter' : 'Return'}:</p>
-        <pre style={pre}>{DOWNLOAD}</pre>
-        <p style={stepText}>
-          This saves a file called <code>antenna.py</code> into whichever folder the window is currently
-          in. That is your home folder unless you have moved somewhere else.
-        </p>
-
-        <div style={step}>Step 3 — check the file is the one we published</div>
-        <p style={stepText}>
-          A digest is a short fingerprint of a file: the same file always produces the same one, and any
-          change to the file produces a different one. Comparing the digest of what you downloaded against
-          the one printed here is how you know nothing was swapped or damaged on the way.
-        </p>
-        <p style={stepText}>Type this:</p>
-        <pre style={pre}>{VERIFY[platform]}</pre>
-        {INSTALLER_SHA256 ? (
-          <>
-            <p style={stepText}>It prints a long string of letters and numbers. It must match this exactly:</p>
-            <pre style={{ ...pre, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{INSTALLER_SHA256}</pre>
-            <p style={{ ...stepText, fontWeight: 700 }}>
-              If the two values differ, delete the file and download again — do not run it.
-            </p>
-            {INSTALLER_VERSION && (
-              <p style={stepText}>This is Antenna version {INSTALLER_VERSION}.</p>
+        {kind === 'command' && (
+          <div style={{ marginBottom: 12 }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 700, marginBottom: 6 }}>
+              {DOOR_COPY.commandLabel}
+              <input
+                type="text"
+                value={command}
+                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCommand(e.target.value)}
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                style={{ display: 'block', width: '100%', marginTop: 6, padding: '8px 10px', fontSize: 13, fontFamily: 'ui-monospace,SFMono-Regular,Menlo,monospace', borderRadius: 6, border: '1px solid rgba(0,0,0,0.25)' }}
+              />
+            </label>
+            <p style={stepText}>{DOOR_COPY.commandHelp}</p>
+            {commandCheck.state !== 'ok' && (
+              <p role="alert" style={{ ...stepText, color: '#8a6d1f' }}>{DOOR_COPY.commandState[commandCheck.state]}</p>
             )}
-          </>
-        ) : (
+          </div>
+        )}
+        {kind === 'unknown' && <p style={stepText}>{DOOR_COPY.unknown}</p>}
+
+        {!INSTALLER_SHA256 && (
           <p role="alert" style={{ ...stepText, color: '#8a6d1f' }}>
             <strong>Not published yet.</strong> There is nothing here to compare against yet, so please do
             not run the installer. This page will show the digest as soon as it is published.
           </p>
         )}
 
-        <div style={step}>Step 4 — start it</div>
-        <p style={stepText}>
-          You need your install token first — get it from the next section, then come back. Type this,
-          putting your token in place of the placeholder:
-        </p>
-        <pre style={pre}>{runLine}</pre>
-        <p style={stepText}>
-          Run this in the same window, in the same folder you downloaded to — if you have moved folders
-          since step 2, {TERMINAL_APP[platform]} will say it cannot find the file.
-        </p>
-        <p style={stepText}>
-          That&apos;s the whole install. Antenna now starts on its own whenever this computer is on, with
-          no window to keep open; you can close this one. Your member page shows &quot;Last Antenna
-          contact&quot; so you can see it working.
-        </p>
-        {platform === 'windows' && (
-          <p style={stepText}>
-            If PowerShell says <code>py</code> is not recognised, type <code>python</code> instead of{' '}
-            <code>py -3</code>.
-          </p>
-        )}
-      </section>
-
-      {/* ── INSTALL TOKEN ───────────────────────────────────────────────── */}
-      <section style={box}>
-        <h2 style={{ fontSize: 17, marginBottom: 4 }}>Your install token</h2>
-        <p style={{ ...stepText, marginBottom: 4 }}>
-          The install token is a one-time password that tells the colony which bee is being connected. You
-          paste it into the step 4 command above.
-        </p>
-        <p style={{ ...stepText, marginBottom: 16 }}>
-          It is shown once, right here, and it stops working after 30 minutes. If it expires before you
-          finish, come back and get another — there is no limit on how many times you can do that.
-        </p>
-
         {/* Hidden until asked for: a token sitting on screen from a page load an hour
             ago is a credential nobody chose to reveal. */}
-        {issued ? (
-          <div style={{ marginBottom: 12 }}>
-            <div style={{ ...pre, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{issued.token}</div>
+        <button onClick={issue} disabled={!canShowLine || busy === 'issue'} style={{ padding: '10px 18px', fontSize: 14, borderRadius: 8, cursor: canShowLine ? 'pointer' : 'not-allowed', marginTop: 8 }}>
+          {busy === 'issue' ? DOOR_COPY.pressBusy : issued ? 'Replace' : DOOR_COPY.press}
+        </button>
+
+        <InstallLineBlock platform={platform} token={issued?.token ?? null} sha256={INSTALLER_SHA256} kind={kind} command={command} />
+
+        {installLine && issued && (
+          <>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 8, flexWrap: 'wrap' }}>
               <button
-                onClick={copyToken}
+                onClick={copyLine}
                 style={{ padding: '6px 14px', fontSize: 13, borderRadius: 8, cursor: 'pointer' }}
               >
                 {copied ? 'Copied' : 'Copy'}
@@ -467,28 +456,36 @@ export default function MemberDashboard({ email }: { email: string }) {
                 Shown once. Stops working at {fmt(issued.expires_at)}.
               </span>
             </div>
-          </div>
-        ) : null}
+            {DOOR_COPY.underLine.map((t, i) => (
+              <p key={i} style={stepText}>{t}</p>
+            ))}
+            {INSTALLER_VERSION && (
+              <p style={stepText}>This is Antenna version {INSTALLER_VERSION}.</p>
+            )}
+            <p style={stepText}>
+              That&apos;s the whole install. Antenna now starts on its own whenever this computer is on, with
+              no window to keep open; you can close this one. Your member page shows &quot;Last Antenna
+              contact&quot; so you can see it working.
+            </p>
+            {platform === 'windows' && (
+              <p style={stepText}>
+                If PowerShell says <code>py</code> is not recognised, type <code>python</code> instead of{' '}
+                <code>py -3</code>.
+              </p>
+            )}
+          </>
+        )}
+      </section>
 
-        <button onClick={issue} disabled={busy === 'issue'} style={{ padding: '10px 18px', fontSize: 14, borderRadius: 8, cursor: 'pointer' }}>
-          {busy === 'issue'
-            ? 'Getting your token…'
-            : issued
-              ? 'Replace'
-              : usableInstall
-                ? 'Replace'
-                : 'Get your install token'}
-        </button>
-
-        <p style={{ ...stepText, marginTop: 10 }}>
-          {usableInstall || issued
-            ? 'Replace gets you a new token and immediately stops the old one working, in case it has gone somewhere you did not intend.'
-            : hadInstall
-              ? 'Your last token has been used, has expired, or was stopped. Getting a new one is how you reconnect a bee.'
-              : 'Getting a token does not start anything on its own — you still run the step 4 command.'}
-        </p>
-
-        {(bee?.install_tokens.length ?? 0) > 0 && (
+      {/* ── INSTALL TOKENS — what was issued, and the way to stop one ─────── */}
+      {(bee?.install_tokens.length ?? 0) > 0 && (
+        <section data-card="install-tokens" style={box}>
+          <h2 style={{ fontSize: 17, marginBottom: 4 }}>Your install token</h2>
+          <p style={{ ...stepText, marginTop: 10 }}>
+            {usableInstall || issued
+              ? 'Replace gets you a new token and immediately stops the old one working, in case it has gone somewhere you did not intend.'
+              : 'Your last token has been used, has expired, or was stopped. Getting a new one is how you reconnect a bee.'}
+          </p>
           <ul style={{ listStyle: 'none', padding: 0, marginTop: 18, fontSize: 12.5 }}>
             {bee!.install_tokens.map((t) => (
               <li key={t.join_token_id} style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '8px 0', borderTop: '1px solid rgba(0,0,0,0.08)' }}>
@@ -503,8 +500,8 @@ export default function MemberDashboard({ email }: { email: string }) {
               </li>
             ))}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
 
       {/* ── BEE TOKENS ──────────────────────────────────────────────────── */}
       <section style={box}>
@@ -516,7 +513,7 @@ export default function MemberDashboard({ email }: { email: string }) {
         {!bees && !loadError && <p style={{ fontSize: 13 }}>Loading…</p>}
         {bees && (bee?.tokens.length ?? 0) === 0 && (
           <p style={{ fontSize: 13, color: 'var(--muted, #6b6257)' }}>
-            No bee has connected yet. Get an install token above, then follow the four steps.
+            {DOOR_COPY.noBeeYet}
           </p>
         )}
 
