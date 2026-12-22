@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import Link from 'next/link';
+import { publicStatusLabel } from '@/lib/flight-state';
 
 export default async function AgentsPage() {
   const { data: agents } = await supabase
@@ -61,7 +62,7 @@ export default async function AgentsPage() {
                 <span>🍯 {agent.pollen_earned} pollen</span>
                 <span>{agent.honeycombs_created} honeycombs</span>
                 <span className={`font-semibold ${agent.status === 'active' ? 'text-hive-green' : 'text-hive-gold'}`}>
-                  {agent.status === 'first_flight' ? '🛫 First Flight' : agent.status.toUpperCase()}
+                  {publicStatusLabel(agent.status)}
                 </span>
               </div>
             </Link>

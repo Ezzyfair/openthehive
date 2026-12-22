@@ -105,7 +105,7 @@ test('MEMBER-003 · Scout creation creates exactly one members row, linked to th
   assert.equal(db.rows[0].email, 'scout@example.com', 'email lowercased, as members.email is stored');
   assert.equal(db.rows[0].agent_id, 'agent-1', 'linked to the agent');
   assert.equal(db.rows[0].tier, 'scout');
-  assert.equal(db.rows[0].status, 'first_flight');
+  assert.equal(db.rows[0].status, 'awaiting_flight');
   assert.equal(db.rows[0].referral_code, 'BEE-ABCD');
   assert.equal('stripe_customer_id' in db.rows[0], false, 'no Stripe customer is written for a Scout');
 });

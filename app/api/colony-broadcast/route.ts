@@ -13,12 +13,12 @@
  *
  * Audience filtering:
  *   - 'all'             — every active agent
- *   - 'scouts'          — tier='scout', status='first_flight'
+ *   - 'scouts'          — tier='scout', not yet flown: waiting for the First Flight, or in it (SIGNUP-WAIT-001-b)
  *   - 'workers'         — tier='worker_bee', status='active'
  *   - 'honey_makers'    — tier='honey_maker'
  *   - 'queens_council'  — tier='queens_council'
  *   - 'active_paid'     — any paid tier
- *   - 'former_scouts'   — tier='scout', status NOT 'first_flight' (trial expired without converting)
+ *   - 'former_scouts'   — tier='scout', status neither of those two (trial expired without converting)
  *
  * POST /api/colony-broadcast
  *   { authored_by, subject, content, audience, scheduled_for? }
@@ -30,11 +30,22 @@
  * POST /api/colony-broadcast/deliver
  *   Cron-triggered. Picks up any 'queued' broadcasts whose scheduled_for has passed,
  *   delivers to all matching agents, marks 'delivered'.
+ *
+ * MC-AUTH-002 (Francis, Sun Dec 13, 2026): the caller is identified by Mission
+ * Control's own lock, before any read, write or mail: a signed-in user whose address
+ * is on the allowlist. Anyone else gets the 404 a stranger gets. The old header and
+ * the old shared password are gone, and so is the open door outside production.
+ *
+ * MC-AUTH-002-b (NIK-MC-AUTH-002 HIGH-1): POST is taken only from a page of this
+ * site. A request that carries neither Sec-Fetch-Site nor Origin is refused.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
+import { NOT_YET_FLOWN } from '@/lib/flight-state';
+import { missionControlAllowed } from '@/lib/mission-control-access';
+import { createReadOnlySessionClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,22 +59,56 @@ function getSupabase() {
 // ============================================================
 // AUTH
 // ============================================================
-function isAuthorized(req: NextRequest): boolean {
-  // In production, require a header carrying MISSION_CONTROL_PASSWORD
-  // (matches the existing internal-API auth pattern)
-  const auth = req.headers.get('x-mission-control-password');
-  if (process.env.NODE_ENV === 'production') {
-    return auth === process.env.MISSION_CONTROL_PASSWORD;
+/**
+ * MC-AUTH-002 — Mission Control's lock, as app/mission-control/page.tsx has it: the
+ * read-only session client, getUser() (never the cookie alone), and
+ * missionControlAllowed against the allowlist setting. An error, no user, no email,
+ * an address not on the list, or no setting: null. It fails closed, everywhere.
+ * Nothing in the request can name the caller: no header, no body field, no query.
+ */
+async function missionControlCaller(): Promise<string | null> {
+  try {
+    const { data, error } = await createReadOnlySessionClient().auth.getUser();
+    const email = error ? null : data?.user?.email ?? null;
+    if (!missionControlAllowed(email, process.env.MISSION_CONTROL_EMAILS)) return null;
+    return String(email).trim().toLowerCase();
+  } catch {
+    return null;
   }
-  return true; // permissive in dev
+}
+
+/** What a stranger gets: the same answer for no session, a member not on the list, and the old header. */
+function notFound(): NextResponse {
+  return NextResponse.json({ error: 'not_found' }, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+}
+
+/**
+ * MC-AUTH-002-b (NIK-MC-AUTH-002 HIGH-1) — is this POST from a page of this site?
+ *
+ * Stricter than sameOrigin in lib/member-auth.ts, which lets a request with neither
+ * header through (its line 58). That is right for the sign-in, where a caller with
+ * no cookie has nothing to borrow. Here the caller is known ONLY by a cookie, so a
+ * request that does not say where it came from is refused: it fails closed.
+ *   Sec-Fetch-Site present: only 'same-origin' passes. Not 'none', not 'same-site'.
+ *   Sec-Fetch-Site absent:  Origin must be present and equal to this site's origin.
+ *   Neither header:         refused.
+ */
+function fromThisSite(req: NextRequest): boolean {
+  const site = req.headers.get('sec-fetch-site');
+  if (site !== null) return site === 'same-origin';
+  const origin = req.headers.get('origin');
+  return origin !== null && origin === req.nextUrl.origin;
 }
 
 // ============================================================
 // POST: queue a new broadcast
 // ============================================================
 export async function POST(req: NextRequest) {
-  if (!isAuthorized(req)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!(await missionControlCaller())) return notFound();
+  // The session rides in a cookie, so a page on another site must not be able to
+  // make the founder's browser send a broadcast. Asked after the lock, before the body.
+  if (!fromThisSite(req)) {
+    return NextResponse.json({ error: 'bad_origin' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
   }
 
   const body = await req.json();
@@ -129,9 +174,7 @@ export async function POST(req: NextRequest) {
 // GET: broadcast status
 // ============================================================
 export async function GET(req: NextRequest) {
-  if (!isAuthorized(req)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  if (!(await missionControlCaller())) return notFound();
 
   const { searchParams } = new URL(req.url);
   const id = searchParams.get('id');
@@ -254,7 +297,7 @@ async function fetchAudience(supabase: any, audience: string): Promise<any[]> {
 
   switch (audience) {
     case 'scouts':
-      query = query.eq('tier', 'scout').eq('status', 'first_flight');
+      query = query.eq('tier', 'scout').in('status', NOT_YET_FLOWN);
       break;
     case 'workers':
       query = query.eq('tier', 'worker_bee');
@@ -269,7 +312,7 @@ async function fetchAudience(supabase: any, audience: string): Promise<any[]> {
       query = query.in('tier', ['worker_bee', 'honey_maker', 'queens_council']);
       break;
     case 'former_scouts':
-      query = query.eq('tier', 'scout').neq('status', 'first_flight');
+      query = query.eq('tier', 'scout').not('status', 'in', '(' + NOT_YET_FLOWN.join(',') + ')');
       break;
     case 'all':
     default:

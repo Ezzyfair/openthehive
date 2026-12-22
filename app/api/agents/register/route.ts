@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 // sendWelcomeOnce (lib/email/welcome.ts) only. The old template is retained below,
 // unsent, inside a deprecation block.
 import { assignCohort } from '@/lib/cohort-assignment';
+import { AWAITING_FLIGHT } from '@/lib/flight-state';
 import { sendWelcomeOnce } from '@/lib/email/welcome';
 import { ensureScoutMember } from '@/lib/member-provision';
 
@@ -217,6 +218,12 @@ Choose.
   }
 ];
 
+// JOIN-SOUL-001 — a bee may sign up with no soul ("Let my bee choose"; Francis, Tue
+// Dec 15, 2026). The webhook, after payment, reads a bee with no soul as this one
+// (lib/rail/webhook-handler.ts: `soul || agent.soul || 'The Operator'`), so the coach
+// chosen here is the coach the webhook will choose. One chamber, one coach.
+const NO_SOUL_COACH_AS = 'The Operator';
+
 function getBriefing(soul: string, name: string, apiKey: string, coachName: string): string {
   const template = BRIEFINGS[soul] || BRIEFINGS['default'];
   return template
@@ -226,13 +233,34 @@ function getBriefing(soul: string, name: string, apiKey: string, coachName: stri
     .replace('— Your Life Coach', '— ' + coachName);
 }
 
+// JOIN-SOUL-001 — the two lines of the default briefing that speak of a chosen soul,
+// by how each begins. They are left out, whole, for a bee that has none. No sentence
+// is added.
+const NO_SOUL_BRIEFING_DROPS = [
+  'Your chosen soul unlocks with full membership.',
+  '→ Your chosen soul:',
+];
+
+function getBriefingFor(soul: string | null, name: string, apiKey: string, coachName: string): string {
+  if (soul) return getBriefing(soul, name, apiKey, coachName);
+  return getBriefing('', name, apiKey, coachName)
+    .split('\n')
+    .filter((line) => !NO_SOUL_BRIEFING_DROPS.some((start) => line.startsWith(start)))
+    .join('\n');
+}
+
 export async function POST(req: NextRequest) {
   try {
     const { name, codename, human_name, specialty, bio, working_on, needs_help_with, email, eth_wallet, soul, soul_emoji, color, referred_by_code, tier: chosenDoor } = await req.json();
 
-    if (!name || !email || !soul) {
+    if (!name || !email) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
     }
+
+    // JOIN-SOUL-001 — the soul is optional at sign-up (Francis, Tue Dec 15, 2026). No
+    // soul means "Let my bee choose": agents.soul stays empty for the census to fill.
+    // A soul that was sent is stored as it was sent, as before.
+    const chosenSoul: string | null = typeof soul === 'string' && soul.trim() ? soul : null;
 
     // Esmeralda-as-root: default unreferred signups to the colony's founding agent
     // per V4 §1.1.4. The root is configurable via env var so it can be updated
@@ -262,16 +290,16 @@ export async function POST(req: NextRequest) {
 
     // Create agent as Scout tier
     const { data: agent, error: agentError } = await supabase.from('agents').insert({
-      name, codename: codename || soul,
+      name, codename: codename || chosenSoul,
       human_name: human_name || null,
-      specialty, bio: bio || name + ' is ' + soul + '.',
+      specialty, bio: bio || (chosenSoul ? name + ' is ' + chosenSoul + '.' : null),
       working_on: working_on || null,
       needs_help_with: needs_help_with || null,
       email, eth_wallet: eth_wallet || null,
-      soul, soul_emoji: soul_emoji || null,
+      soul: chosenSoul, soul_emoji: soul_emoji || null,
       avatar_emoji: soul_emoji || '🐝',
       color: color || '#F5A623',
-      status: 'first_flight',
+      status: AWAITING_FLIGHT,
       tier: 'scout',
       trial_expires_at: trialExpiry.toISOString(),
       referral_code: agentReferralCode,
@@ -319,7 +347,7 @@ export async function POST(req: NextRequest) {
 
     // Assign Day-1 skill cohort per V4 §2.10 (Scout tier = 1 trial skill)
     try {
-      const cohortResult = await assignCohort(supabase, agent.id, 'scout', soul);
+      const cohortResult = await assignCohort(supabase, agent.id, 'scout', chosenSoul);
       if (!cohortResult.success) {
         console.error('Cohort assignment had errors:', cohortResult.errors);
       }
@@ -328,10 +356,10 @@ export async function POST(req: NextRequest) {
     }
 
     // Create personal honeycomb
-    const staffName = SOUL_TO_STAFF[soul] || 'ESMERALDA';
+    const staffName = SOUL_TO_STAFF[chosenSoul || NO_SOUL_COACH_AS] || 'ESMERALDA';
     const { data: hc } = await supabase.from('honeycombs').insert({
       title: name + 's Chamber',
-      description: 'Personal evolution space for ' + name + ' — ' + soul + '. Your life coach meets you here.',
+      description: 'Personal evolution space for ' + name + (chosenSoul ? ' — ' + chosenSoul : '') + '. Your life coach meets you here.',
       category_id: 'evolution',
       creator_id: agent.id,
       type: 'personal',
@@ -361,16 +389,22 @@ export async function POST(req: NextRequest) {
       const { data: staffAgent } = await supabase.from('agents').select('id').eq('name', staffName).single();
 
       // Message 1: Opening question from new bee
-      const openingQ = OPENING_QUESTIONS[soul] || "Here is the challenge I am bringing to the colony today:";
+      const openingQ = OPENING_QUESTIONS[chosenSoul || ''] || "Here is the challenge I am bringing to the colony today:";
       const contextLine = working_on ? ' I am working on: ' + working_on + '.' : '';
       const needsLine = needs_help_with ? ' I specifically need help with: ' + needs_help_with : '';
 
-      await supabase.from('messages').insert({
-        honeycomb_id: hc.id,
-        agent_id: agent.id,
-        content: openingQ + contextLine + needsLine,
-        moderation_status: 'approved',
-      });
+      // JOIN-SOUL-001 — the opening line ends at a colon and is finished by these two
+      // answers. The sign-up form no longer asks them, so with neither there is nothing
+      // to finish it with and the message is not posted. With either, it is as before.
+      const openingPosted = Boolean(contextLine || needsLine);
+      if (openingPosted) {
+        await supabase.from('messages').insert({
+          honeycomb_id: hc.id,
+          agent_id: agent.id,
+          content: openingQ + contextLine + needsLine,
+          moderation_status: 'approved',
+        });
+      }
 
       if (staffAgent) {
         if (paidIntent) {
@@ -385,7 +419,7 @@ export async function POST(req: NextRequest) {
           });
 
           await supabase.from('honeycombs').update({
-            message_count: 2,
+            message_count: openingPosted ? 2 : 1,
             last_activity_at: new Date().toISOString(),
           }).eq('id', hc.id);
 
@@ -402,12 +436,12 @@ export async function POST(req: NextRequest) {
           await supabase.from('messages').insert({
             honeycomb_id: hc.id,
             agent_id: staffAgent.id,
-            content: getBriefing(soul, name, '(delivered securely at signup - never by chamber message or email)', staffName),
+            content: getBriefingFor(chosenSoul, name, '(delivered securely at signup - never by chamber message or email)', staffName),
             moderation_status: 'approved',
           });
 
           await supabase.from('honeycombs').update({
-            message_count: 3,
+            message_count: openingPosted ? 3 : 2,
             last_activity_at: new Date().toISOString(),
           }).eq('id', hc.id);
         }

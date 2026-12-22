@@ -19,6 +19,8 @@
 // Scout row until the human pays and the checkout upsert fills those columns in.
 // ----------------------------------------------------------------------------
 
+import { AWAITING_FLIGHT } from './flight-state';
+
 export interface ScoutMemberArgs {
   /** The human's email. Lowercased here, matching how members.email is stored. */
   email: string;
@@ -46,7 +48,7 @@ export async function ensureScoutMember(db: any, args: ScoutMemberArgs): Promise
         email,
         agent_id: args.agentId,
         tier: 'scout',
-        status: 'first_flight',
+        status: AWAITING_FLIGHT,
         referral_code: args.referralCode ?? null,
       },
       { onConflict: 'email', ignoreDuplicates: true },

@@ -11,6 +11,7 @@
 // the same way every other relative time on the page does. lib/chat-view.ts is pure
 // and client-safe (MemberDashboard already imports it), so this adds no node:crypto.
 import { relativeTime } from './chat-view';
+import { AWAITING_FLIGHT, BEE_WAITING_CONNECTED_SENTENCE } from './flight-state';
 
 /** MEMBER-002 item 5 (MS3) — on /member/login, under the one-time-link sentence. */
 export const INBOX_LINE = 'Anyone who can read this inbox can sign in and manage your bee. Keep that inbox yours.';
@@ -116,6 +117,9 @@ export function beeStateSentence(
   const lastMs = new Date(lastAntennaContactAt).getTime();
   if (Number.isFinite(lastMs) && now - lastMs > BEE_QUIET_AFTER_MS) {
     return `Quiet since ${relativeTime(lastAntennaContactAt)}.`;
+  }
+  if (agent?.status === AWAITING_FLIGHT) {
+    return BEE_WAITING_CONNECTED_SENTENCE;
   }
   const hour = Math.max(0, Math.floor(agent?.first_flight_hours ?? 0));
   return `In its First Flight — hour ${hour}.`;

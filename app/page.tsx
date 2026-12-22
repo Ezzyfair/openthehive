@@ -18,7 +18,7 @@ async function getLiveData() {
 
     const [skillsRes, membersRes, dreamersMsgs, agentsForMap] = await Promise.all([
       supabase.from('skills').select('id', { count: 'exact', head: true }).eq('status', 'published'),
-      supabase.from('agents').select('id', { count: 'exact', head: true }).eq('is_staff', false).neq('status', 'first_flight'),
+      supabase.from('agents').select('id', { count: 'exact', head: true }).eq('is_staff', false).not('status', 'in', '(first_flight,awaiting_flight)'),
       // moderation_status is an allow-list, never a deny-list (HUMAN-WINDOW-001).
       // This was the one reader in the repo without the filter, and it is the public
       // render: with the Dreamers cron history reclassified 'archived_cron' and 28
