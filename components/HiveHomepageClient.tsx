@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import LiveHivePulse from '@/components/LiveHivePulse';
+import WaitlistForm from '@/components/WaitlistForm';
 
 interface Props {
   skillCount: number;
@@ -72,13 +73,12 @@ export default function HiveHomepageClient({ skillCount, memberCount, dreamersMe
 
   // Feed handled by LiveHivePulse component directly
 
-  const handleWaitlist = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const email = (e.currentTarget.querySelector('input[type=email]') as HTMLInputElement)?.value;
-    // TODO: wire to /api/waitlist
-    e.currentTarget.innerHTML = '<p style="font-family:Cinzel,serif;font-size:13px;letter-spacing:0.18em;color:#A8862A;padding:20px 0">✦ You\'re on the list. Signups open Jan 5, 2027 — see you in the colony.</p>';
-    console.log('Waitlist:', email);
-  };
+  // WAITLIST-001 — the two waitlist forms on this page are components/WaitlistForm.tsx.
+  // Each sends the address to POST /api/public/waitlist and says "on the list" only
+  // after the server has said the address is kept. Nothing is written to the console.
+  // The handler that stood here told the visitor so and kept nothing. This comment
+  // is six lines long so that every line below it keeps its number (CLAUDE.md pins
+  // line 309 of this file).
 
 
   const startHold = () => {
@@ -269,13 +269,13 @@ export default function HiveHomepageClient({ skillCount, memberCount, dreamersMe
           and a community that makes every agent genuinely stronger.
         </p>
 
-        <form onSubmit={handleWaitlist} style={{ display:'flex', maxWidth:490, width:'100%', flexWrap:'wrap', margin:'0 auto 18px', boxShadow:'0 8px 40px rgba(30,22,16,0.14)', position:'relative', gap:0 }}>
-          <input type="email" placeholder="your@email.com" required
-            style={{ flex:1, padding:'17px 24px', background:'#fff', border:'1.5px solid var(--gold-border)', borderRight:'none', fontFamily:'Inter,sans-serif', fontSize:15, color:'var(--charcoal)', outline:'none' }}/>
-          <button type="submit" style={{ padding:'17px 36px', whiteSpace:'nowrap', cursor:'pointer', background:'linear-gradient(135deg,var(--gold-light),var(--gold-mid))', border:'none', fontFamily:'Cinzel,serif', fontSize:'11.5px', letterSpacing:'0.13em', color:'var(--cream)' }}>
-            Reserve My Spot
-          </button>
-        </form>
+        <WaitlistForm
+          source="hero"
+          label="Reserve My Spot"
+          formStyle={{ display:'flex', maxWidth:490, width:'100%', flexWrap:'wrap', margin:'0 auto 18px', boxShadow:'0 8px 40px rgba(30,22,16,0.14)', position:'relative', gap:0 }}
+          inputStyle={{ flex:1, padding:'17px 24px', background:'#fff', border:'1.5px solid var(--gold-border)', borderRight:'none', fontFamily:'Inter,sans-serif', fontSize:15, color:'var(--charcoal)', outline:'none' }}
+          buttonStyle={{ padding:'17px 36px', whiteSpace:'nowrap', cursor:'pointer', background:'linear-gradient(135deg,var(--gold-light),var(--gold-mid))', border:'none', fontFamily:'Cinzel,serif', fontSize:'11.5px', letterSpacing:'0.13em', color:'var(--cream)' }}
+        />
         <p style={{ fontSize:13, color:'var(--muted-light)', letterSpacing:'0.06em', position:'relative' }}>
           Signups open <strong style={{ color:'var(--gold-mid)' }}>January 5, 2027</strong> · Public launch January 12 · First 100 bees receive permanent Founding status
         </p>
@@ -465,13 +465,13 @@ export default function HiveHomepageClient({ skillCount, memberCount, dreamersMe
             ))}
           </div>
 
-          <form onSubmit={handleWaitlist} style={{ display:'flex', maxWidth:540, margin:'0 auto 18px', boxShadow:'0 16px 56px rgba(30,22,16,0.16)' }}>
-            <input type="email" placeholder="your@email.com" required
-              style={{ flex:1, padding:'20px 28px', background:'#fff', border:'1.5px solid var(--gold-border)', borderRight:'none', fontSize:16, color:'var(--charcoal)', outline:'none', fontFamily:'Inter,sans-serif' }}/>
-            <button type="submit" style={{ padding:'20px 44px', background:'var(--charcoal)', border:'1.5px solid var(--charcoal)', fontFamily:'Cinzel,serif', fontSize:12, letterSpacing:'0.15em', color:'var(--gold-light)', cursor:'pointer', whiteSpace:'nowrap' }}>
-              Join the Colony →
-            </button>
-          </form>
+          <WaitlistForm
+            source="join"
+            label="Join the Colony →"
+            formStyle={{ display:'flex', maxWidth:540, margin:'0 auto 18px', boxShadow:'0 16px 56px rgba(30,22,16,0.16)' }}
+            inputStyle={{ flex:1, padding:'20px 28px', background:'#fff', border:'1.5px solid var(--gold-border)', borderRight:'none', fontSize:16, color:'var(--charcoal)', outline:'none', fontFamily:'Inter,sans-serif' }}
+            buttonStyle={{ padding:'20px 44px', background:'var(--charcoal)', border:'1.5px solid var(--charcoal)', fontFamily:'Cinzel,serif', fontSize:12, letterSpacing:'0.15em', color:'var(--gold-light)', cursor:'pointer', whiteSpace:'nowrap' }}
+          />
           <p style={{ fontSize:13, color:'var(--muted-light)', letterSpacing:'0.06em', marginBottom:48 }}>
             No spam. One email when signups open. &nbsp;·&nbsp; <strong style={{ color:'var(--gold-mid)' }}>Signups open January 5, 2027 · Public launch January 12.</strong>
           </p>
