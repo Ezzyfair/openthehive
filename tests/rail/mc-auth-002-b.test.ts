@@ -388,9 +388,22 @@ test('mc-auth-002-b 14 · the broadcast route\'s source: the lock is the first s
   assert.equal((src.match(/^export async function (\w+)/gm) || []).join(), 'export async function POST,export async function GET');
 });
 
-test('mc-auth-002-b 15 · nothing else in the broadcast route moved: from the delivery function to the end of the file it is byte for byte what it is at 86c3968', () => {
+// SIGNUP-WAIT-001-b moved this pin: two lines below the delivery function now find a Scout by either word (ruling 7 of
+// Fri Dec 18, 2026). The pin is not dropped. With those two lines put back as they were, the part is still main's, byte for
+// byte, by the same sha256 as before; and the two lines must be there, once each.
+test('mc-auth-002-b 15 · nothing else in the broadcast route moved: from the delivery function to the end of the file it is byte for byte what it is at 86c3968, but for the two lines that find a Scout', () => {
   const src = read('app/api/colony-broadcast/route.ts');
-  const tail = src.slice(src.indexOf('// CORE DELIVERY FUNCTION'));
+  const now = src.slice(src.indexOf('// CORE DELIVERY FUNCTION'));
+  const FLIGHT = 'first' + '_flight';
+  const moved: Array<[string, string]> = [
+    ["query = query.eq('tier', 'scout').in('status', NOT_YET_FLOWN);", "query = query.eq('tier', 'scout').eq('status', '" + FLIGHT + "');"],
+    ["query = query.eq('tier', 'scout').not('status', 'in', '(' + NOT_YET_FLOWN.join(',') + ')');", "query = query.eq('tier', 'scout').neq('status', '" + FLIGHT + "');"],
+  ];
+  let tail = now;
+  for (const [is, was] of moved) {
+    assert.equal(now.split(is).length, 2, 'the line is there once: ' + is);
+    tail = tail.replace(is, was);
+  }
   assert.equal(nodeCrypto.createHash('sha256').update(tail).digest('hex'), '81f3d4635c5c37fc4f003fb928fc57094112101bfdc29232e4ea5f715961d351');
   // and Mission Control's own lock and helper are not touched by this ticket
   assert.match(read('app/mission-control/page.tsx'), /missionControlAllowed\(data\?\.user\?\.email, process\.env\.MISSION_CONTROL_EMAILS\)/);

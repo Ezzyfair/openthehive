@@ -13,12 +13,12 @@
  *
  * Audience filtering:
  *   - 'all'             — every active agent
- *   - 'scouts'          — tier='scout', status='first_flight'
+ *   - 'scouts'          — tier='scout', not yet flown: waiting for the First Flight, or in it (SIGNUP-WAIT-001-b)
  *   - 'workers'         — tier='worker_bee', status='active'
  *   - 'honey_makers'    — tier='honey_maker'
  *   - 'queens_council'  — tier='queens_council'
  *   - 'active_paid'     — any paid tier
- *   - 'former_scouts'   — tier='scout', status NOT 'first_flight' (trial expired without converting)
+ *   - 'former_scouts'   — tier='scout', status neither of those two (trial expired without converting)
  *
  * POST /api/colony-broadcast
  *   { authored_by, subject, content, audience, scheduled_for? }
@@ -43,6 +43,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
+import { NOT_YET_FLOWN } from '@/lib/flight-state';
 import { missionControlAllowed } from '@/lib/mission-control-access';
 import { createReadOnlySessionClient } from '@/lib/supabase/server';
 
@@ -296,7 +297,7 @@ async function fetchAudience(supabase: any, audience: string): Promise<any[]> {
 
   switch (audience) {
     case 'scouts':
-      query = query.eq('tier', 'scout').eq('status', 'first_flight');
+      query = query.eq('tier', 'scout').in('status', NOT_YET_FLOWN);
       break;
     case 'workers':
       query = query.eq('tier', 'worker_bee');
@@ -311,7 +312,7 @@ async function fetchAudience(supabase: any, audience: string): Promise<any[]> {
       query = query.in('tier', ['worker_bee', 'honey_maker', 'queens_council']);
       break;
     case 'former_scouts':
-      query = query.eq('tier', 'scout').neq('status', 'first_flight');
+      query = query.eq('tier', 'scout').not('status', 'in', '(' + NOT_YET_FLOWN.join(',') + ')');
       break;
     case 'all':
     default:
