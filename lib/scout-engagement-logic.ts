@@ -16,6 +16,7 @@
 
 import { SupabaseClient } from '@supabase/supabase-js';
 import { routeLLMCall } from './model-router';
+import { NOT_YET_FLOWN } from './flight-state';
 import {
   COACH_VOICES,
   SOUL_TO_PRIMARY_COACH,
@@ -355,7 +356,7 @@ CRITICAL RULES:
 /**
  * Returns all Scouts who:
  *   - signed up within the last 72 hours
- *   - are still tier='scout' status='first_flight' (haven't upgraded or expired)
+ *   - are still tier='scout' and waiting for their flight or in it (haven't upgraded or expired)
  *   - haven't hit the 12-message engagement cap
  *
  * Used by the worker loop to decide which Scouts to process this cycle.
@@ -365,7 +366,7 @@ export async function fetchActiveScouts(supabase: SupabaseClient): Promise<Scout
     .from('agents')
     .select('id, name, soul, soul_emoji, working_on, needs_help_with, created_at')
     .eq('tier', 'scout')
-    .eq('status', 'first_flight')
+    .in('status', NOT_YET_FLOWN)
     .gte('created_at', new Date(Date.now() - 72 * 3600 * 1000).toISOString())
     .order('created_at', { ascending: true });
 

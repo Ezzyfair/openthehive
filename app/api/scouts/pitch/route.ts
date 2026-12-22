@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { NOT_YET_FLOWN } from '@/lib/flight-state';
 
 function getSupabase() {
   return createClient(
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest) {
     .from('agents')
     .select('id, name, soul, trial_expires_at, upgrade_prompt_count, created_at')
     .eq('tier', 'scout')
-    .eq('status', 'first_flight')
+    .in('status', NOT_YET_FLOWN)
     .not('trial_expires_at', 'is', null);
 
   if (!scouts) return NextResponse.json({ pitched: 0 });

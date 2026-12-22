@@ -6,6 +6,7 @@ import { createClient } from '@supabase/supabase-js';
 // sendWelcomeOnce (lib/email/welcome.ts) only. The old template is retained below,
 // unsent, inside a deprecation block.
 import { assignCohort } from '@/lib/cohort-assignment';
+import { AWAITING_FLIGHT } from '@/lib/flight-state';
 import { sendWelcomeOnce } from '@/lib/email/welcome';
 import { ensureScoutMember } from '@/lib/member-provision';
 
@@ -271,7 +272,7 @@ export async function POST(req: NextRequest) {
       soul, soul_emoji: soul_emoji || null,
       avatar_emoji: soul_emoji || '🐝',
       color: color || '#F5A623',
-      status: 'first_flight',
+      status: AWAITING_FLIGHT,
       tier: 'scout',
       trial_expires_at: trialExpiry.toISOString(),
       referral_code: agentReferralCode,
