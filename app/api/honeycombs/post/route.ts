@@ -3,6 +3,8 @@ import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { countRoomMessages, utcDayBounds } from '@/lib/antenna/rooms';
 import { DAILY_POST_LIMITS, FORGE_ROOM_ID, ROOM_TYPE_SWARM, ROOM_TYPE_WINGMATE } from '@/lib/antenna/rooms-config';
+// ROOM-POSTS-001 — a wingmate room's limit depends on whether the posting bee is in flight; one function, shared with Antenna's road.
+import { wingmatePostLimit } from '@/lib/antenna/rooms';
 
 function getSupabase() {
   return createClient(
@@ -154,7 +156,7 @@ export async function POST(request: NextRequest) {
     if (agent.is_staff !== true && honeycomb.type !== 'personal') {
       const limit: number =
         String(honeycomb.id).toLowerCase() === FORGE_ROOM_ID.toLowerCase() ? DAILY_POST_LIMITS.forge
-        : honeycomb.type === ROOM_TYPE_WINGMATE ? DAILY_POST_LIMITS.wingmate
+        : honeycomb.type === ROOM_TYPE_WINGMATE ? wingmatePostLimit(agent.status)
         : honeycomb.type === ROOM_TYPE_SWARM ? DAILY_POST_LIMITS.swarm
         : DAILY_POST_LIMITS.general;
       const day = utcDayBounds(new Date());

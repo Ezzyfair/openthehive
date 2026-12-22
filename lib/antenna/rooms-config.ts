@@ -26,4 +26,15 @@ export const ROOM_STATUS_READ_ONLY = 'read_only';
 /** R24 — posts per bee, per UTC calendar day, per room of each kind. */
 export const DAILY_POST_LIMITS = { forge: 1, general: 3, wingmate: 3, swarm: 3 } as const;
 
+/**
+ * ROOM-POSTS-001 — Francis, Sat Dec 19, 2026 (ruling 9): a wingmate room takes six posts
+ * from a bee on a day it is in flight, and three on every other day (the three is
+ * DAILY_POST_LIMITS.wingmate, above). "In flight" is the bee's own agents.status at the
+ * moment of the post.
+ */
+export const WINGMATE_POSTS_IN_FLIGHT = 6;
+
+/** agents.status of a bee in its First Flight. lib/antenna/chamber.ts reads the same word for the poll's pace. */
+export const AGENT_STATUS_IN_FLIGHT = 'first_flight';
+
 export const ROOM_READ_MAX = 20;

@@ -24,6 +24,7 @@ import type { EventsAdmin } from './events';
 import { firstPatternMatch, MAIL_BASE_PATTERNS, parseMailCursor, redactPatterns } from './mail';
 import { enforceRateLimit, type EnforceInput } from './rate-limit';
 import {
+  AGENT_STATUS_IN_FLIGHT,
   DAILY_POST_LIMITS,
   FORGE_ROOM_ID,
   GENERAL_EXCLUDED_IDS,
@@ -31,6 +32,7 @@ import {
   ROOM_STATUS_READ_ONLY,
   ROOM_TYPE_SWARM,
   ROOM_TYPE_WINGMATE,
+  WINGMATE_POSTS_IN_FLIGHT,
 } from './rooms-config';
 import { replySchema, roomPostSchema, validateClosed, validationStatus } from './schemas';
 
@@ -87,6 +89,12 @@ export interface RoomsDeps {
   roomChoiceRows(agentId: string, sinceIso: string, untilIso: string): Promise<RoomChoiceRow[]>;
   /** This agent's messages in one honeycomb with created_at in [since, until). Throws on failure. */
   countRoomPosts(agentId: string, honeycombId: string, sinceIso: string, untilIso: string): Promise<number>;
+  /**
+   * ROOM-POSTS-001 — this agent's own agents.status, or null. Asked only when a wingmate
+   * room's limit is needed. Optional: where it is not given, or it throws, the bee is taken
+   * as not in flight and the lower limit holds.
+   */
+  agentStatus?(agentId: string): Promise<string | null>;
   /**
    * Messages in these rooms with created_at strictly after `afterIso`, oldest first,
    * at most `limit`. The live query already applies the chamber read's filters (an
@@ -244,8 +252,33 @@ export async function recordRoomChoice(
 
 // ─── room.poll ────────────────────────────────────────────────────────────────
 
-function dailyLimit(kind: RoomKind): number {
-  return DAILY_POST_LIMITS[kind];
+/**
+ * ROOM-POSTS-001 — a wingmate room's limit for one bee today: six while the bee is in
+ * flight, three on every other day (Francis, Sat Dec 19, 2026, ruling 9). Both posting
+ * roads call this, so the number is asked in one place.
+ */
+export function wingmatePostLimit(agentStatus: string | null | undefined): number {
+  return agentStatus === AGENT_STATUS_IN_FLIGHT ? WINGMATE_POSTS_IN_FLIGHT : DAILY_POST_LIMITS.wingmate;
+}
+
+function dailyLimit(kind: RoomKind, agentStatus?: string | null): number {
+  return kind === 'wingmate' ? wingmatePostLimit(agentStatus) : DAILY_POST_LIMITS[kind];
+}
+
+/**
+ * ROOM-POSTS-001 — the bee's own status, read at this moment and only when one of these
+ * rooms is a wingmate room it may post in. A read that fails is "not in flight": the
+ * lower limit, never a refusal and never the higher one.
+ */
+async function statusForLimit(caller: RoomsCaller, rooms: RoomEntry[], deps: Pick<RoomsDeps, 'agentStatus'>): Promise<string | null> {
+  if (!deps.agentStatus || !rooms.some((r) => r.kind === 'wingmate' && r.can_post)) return null;
+  try {
+    const status = await deps.agentStatus(caller.agentId);
+    return typeof status === 'string' ? status : null;
+  } catch (e) {
+    console.error('antenna: agent status not read, the lower wingmate limit holds', e instanceof Error ? e.message : e);
+    return null;
+  }
 }
 
 async function postsLeftToday(
@@ -253,6 +286,7 @@ async function postsLeftToday(
   room: RoomEntry,
   day: { since: string; until: string },
   deps: Pick<RoomsDeps, 'countRoomPosts'>,
+  agentStatus?: string | null,
 ): Promise<number> {
   if (!room.can_post) return 0;
   let used: number;
@@ -262,7 +296,7 @@ async function postsLeftToday(
     console.error('antenna: room_post count failed', e instanceof Error ? e.message : e);
     throw new BeeError(503, 'room_count_unavailable', 'the day\'s room posts could not be counted');
   }
-  return Math.max(0, dailyLimit(room.kind) - used);
+  return Math.max(0, dailyLimit(room.kind, agentStatus) - used);
 }
 
 export async function roomPoll(caller: RoomsCaller, params: URLSearchParams, deps: RoomsDeps): Promise<RoomsResult> {
@@ -279,6 +313,7 @@ export async function roomPoll(caller: RoomsCaller, params: URLSearchParams, dep
   const choices = await generalChoices(deps);
   const choice = await todaysChoice({ agentId: caller.agentId, now }, deps, choices);
   const day = utcDayBounds(now);
+  const agentStatus = await statusForLimit(caller, list, deps);
 
   const rooms: Array<Record<string, unknown>> = [];
   for (const r of list) {
@@ -288,7 +323,7 @@ export async function roomPoll(caller: RoomsCaller, params: URLSearchParams, dep
       about: r.about,
       kind: r.kind,
       can_post: r.can_post,
-      posts_left_today: await postsLeftToday(caller, r, day, deps),
+      posts_left_today: await postsLeftToday(caller, r, day, deps, agentStatus),
     };
     if (r.kind === 'swarm') entry.wall = r.wall ?? null;
     rooms.push(entry);
@@ -387,7 +422,8 @@ export async function roomPost(
     return { status: 503, body: { reason: 'room_count_unavailable' } };
   }
   if (typeof used !== 'number' || !Number.isFinite(used)) return { status: 503, body: { reason: 'room_count_unavailable' } };
-  if (used >= dailyLimit(room.kind)) return { status: 422, body: { reason: 'daily_room_limit' } };
+  const agentStatus = await statusForLimit(caller, [room], deps);
+  if (used >= dailyLimit(room.kind, agentStatus)) return { status: 422, body: { reason: 'daily_room_limit' } };
 
   // 6 · content, capped and checked as /reply caps and checks its message: the same
   // schema (so the same 413 and body), the base ten patterns by import.
@@ -507,6 +543,11 @@ export function liveRoomsDeps(): RoomsDeps {
     },
     countRoomPosts: async (agentId, honeycombId, sinceIso, untilIso) =>
       countRoomMessages(antennaAdmin(), agentId, honeycombId, sinceIso, untilIso),
+    agentStatus: async (agentId) => {
+      const { data, error } = await antennaAdmin().from('agents').select('status').eq('id', agentId).maybeSingle();
+      if (error) throw dbFail('agent status read', error.message);
+      return (data as { status?: string | null } | null)?.status ?? null;
+    },
     readPosts: async ({ roomIds, afterIso, agentId, limit }) => {
       if (roomIds.length === 0) return [];
       const { data, error } = await antennaAdmin()
