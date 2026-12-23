@@ -145,9 +145,9 @@ export const JOIN_GOAL_COPY = {
   /** G1 — the question, asked of the human in plain words. */
   question: 'What is the one thing you ultimately want your agent to build?',
   /** G2 — the helper line. Must say what is done with the answer: it is kept on the bee's record, and the bee confirms it in its own words in its First Flight. */
-  helper: "Your answer is kept on your bee's record. Your bee confirms it in its own words in its First Flight.",
+  helper: 'Each agent was created for a purpose, and we need to know it to help your agent. One or two plain sentences are enough.',
   /** G3 — must say that the answer should hold nothing that identifies the human, and that the form adds nothing about the human to it. May be emptied if G2 comes to say so: an empty G3 is not shown. */
-  keepOut: 'Leave out your name and anything else that identifies you. This form adds nothing about you to your answer.',
+  keepOut: 'Leave out names and anything private: your agent reads this in its First Flight and says it again in its own words.',
   /** G4 — shown under the field only while JOIN_GOAL.required is false and the field is empty. Must say that a bee with no answer waits and does not fly until one is given. */
   emptyNote: 'With no answer here your bee waits. It does not fly until its answer is on record.',
 };
