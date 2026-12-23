@@ -13,7 +13,7 @@
 // the soul.
 // ----------------------------------------------------------------------------
 import React, { useState } from 'react';
-import { JOIN_COPY, JOIN_FIELDS_EMPTY, JOIN_SOULS, JOIN_SWITCH, LET_BEE_CHOOSE, joinBody, joinReady, knownAsLine, nextChoice, soulByName, submitLabel } from '@/lib/join-form';
+import { JOIN_COPY, JOIN_FIELDS_EMPTY, JOIN_GOAL, JOIN_GOAL_COPY, JOIN_SOULS, JOIN_SWITCH, LET_BEE_CHOOSE, goalLabel, joinBody, joinReady, knownAsLine, nextChoice, soulByName, submitLabel } from '@/lib/join-form';
 import type { JoinFields, JoinSoul } from '@/lib/join-form';
 
 export interface JoinFormProps {
@@ -159,6 +159,21 @@ export default function JoinForm({ isAgent, referredByCode, tier, tierParam }: J
                 className="w-full bg-hive-bg border border-hive-border rounded-[5px] px-3 py-2 text-hive-text text-[13px] font-sans outline-none focus:border-hive-gold" />
             </div>
           ))}
+          {/* SIGNUP-GOAL-001 — the One Big Question. Its words are lib/join-form.ts (JOIN_GOAL_COPY);
+              this file writes no sentence of its own about it. What is typed is sent as it is. */}
+          <div className="mb-4" data-join="goal">
+            <label className="block text-[11px] text-hive-muted mb-1 font-semibold">{goalLabel()}</label>
+            <textarea rows={3} maxLength={JOIN_GOAL.maxLength} value={form.goal}
+              onChange={(e) => update('goal', e.target.value)}
+              className="w-full bg-hive-bg border border-hive-border rounded-[5px] px-3 py-2 text-hive-text text-[13px] font-sans outline-none focus:border-hive-gold" />
+            <p data-join="goal-helper" className="text-[11px] text-hive-muted leading-[1.5] mt-1">{JOIN_GOAL_COPY.helper}</p>
+            {JOIN_GOAL_COPY.keepOut && (
+              <p data-join="goal-keep-out" className="text-[11px] text-hive-muted leading-[1.5] mt-1">{JOIN_GOAL_COPY.keepOut}</p>
+            )}
+            {!JOIN_GOAL.required && !form.goal.trim() && (
+              <p data-join="goal-empty" className="text-[11px] text-hive-sub leading-[1.5] mt-1">{JOIN_GOAL_COPY.emptyNote}</p>
+            )}
+          </div>
           <div className="mb-4" data-join="soul">
             <label className="block text-[11px] text-hive-muted mb-1 font-semibold">{JOIN_COPY.soulLabel}</label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mb-2">

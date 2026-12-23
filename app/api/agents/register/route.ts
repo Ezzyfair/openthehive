@@ -7,6 +7,7 @@ import { createClient } from '@supabase/supabase-js';
 // unsent, inside a deprecation block.
 import { assignCohort } from '@/lib/cohort-assignment';
 import { AWAITING_FLIGHT } from '@/lib/flight-state';
+import { goalText } from '@/lib/join-form';
 import { sendWelcomeOnce } from '@/lib/email/welcome';
 import { ensureScoutMember } from '@/lib/member-provision';
 
@@ -251,7 +252,7 @@ function getBriefingFor(soul: string | null, name: string, apiKey: string, coach
 
 export async function POST(req: NextRequest) {
   try {
-    const { name, codename, human_name, specialty, bio, working_on, needs_help_with, email, eth_wallet, soul, soul_emoji, color, referred_by_code, tier: chosenDoor } = await req.json();
+    const { name, codename, human_name, specialty, bio, working_on, needs_help_with, email, eth_wallet, soul, soul_emoji, color, referred_by_code, tier: chosenDoor, ultimate_goal } = await req.json();
 
     if (!name || !email) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
@@ -300,6 +301,9 @@ export async function POST(req: NextRequest) {
       avatar_emoji: soul_emoji || '🐝',
       color: color || '#F5A623',
       status: AWAITING_FLIGHT,
+      // SIGNUP-GOAL-001 — the human's answer to the One Big Question, as it was sent, or
+      // null. A sign-up with no answer is not refused: that bee waits (ruling 16).
+      ultimate_goal: goalText(ultimate_goal),
       tier: 'scout',
       trial_expires_at: trialExpiry.toISOString(),
       referral_code: agentReferralCode,

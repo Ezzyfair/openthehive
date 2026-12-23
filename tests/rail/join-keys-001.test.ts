@@ -59,7 +59,7 @@ supabaseModule.createClient = () => ({ from: (table: string) => builder(table), 
 import * as registerRoute from '@/app/api/agents/register/route';
 import {
   JOIN_COPY, JOIN_FIELDS_EMPTY, JOIN_SOULS, JOIN_SWITCH, LET_BEE_CHOOSE,
-  joinBody, joinReady, knownAsLine, nextChoice, soulByName, submitLabel,
+  goalLabel, joinBody, joinReady, knownAsLine, nextChoice, soulByName, submitLabel,
 } from '@/lib/join-form';
 import JoinForm, { JoinWelcome } from '@/components/JoinForm';
 
@@ -77,7 +77,8 @@ function withSwitchOn<T>(run: () => T): T {
   try { return run(); } finally { JOIN_SWITCH.letMyBeeChoose = kept; }
 }
 const DOOR = { isAgent: false, referredByCode: '', tierParam: null as string | null };
-const FILLED = { name: 'NOVA', human_name: 'Sam', email: 'someone@example.test', terms: true, adult: true };
+// SIGNUP-GOAL-001 moved this pin: the form has one more field, the answer to the One Big Question, and it must be given.
+const FILLED = { name: 'NOVA', human_name: 'Sam', email: 'someone@example.test', goal: 'A made-up answer.', terms: true, adult: true };
 const form = (props: any = {}): string => renderToStaticMarkup(React.createElement(JoinForm, { isAgent: false, referredByCode: '', tier: 'worker', tierParam: null, ...props }));
 const welcome = (soulName: string | null): string => renderToStaticMarkup(React.createElement(JoinWelcome, {
   soul: soulByName(soulName), agentName: 'NOVA', tier: 'worker', payLoading: false, onPay: () => {},
@@ -120,12 +121,14 @@ test('join-keys-001 03 · the form may be sent with the agent\'s name, the email
   }
 });
 
-test('join-keys-001 04 · what the form sends with a soul: eight keys and no others; none of the six fields that left', () => {
+// SIGNUP-GOAL-001 moved this pin: nine keys, the ninth being ultimate_goal. The eight are as they were.
+test('join-keys-001 04 · what the form sends with a soul: nine keys and no others; none of the six fields that left', () => {
   const body = joinBody(FILLED, 'The Scholar', { isAgent: false, referredByCode: 'ABC-1234', tierParam: 'worker' });
   assert.deepEqual(body, {
     name: 'NOVA', human_name: 'Sam', email: 'someone@example.test',
     soul: 'The Scholar', soul_emoji: '📚', color: '#3B82F6',
     referred_by_code: 'ABC-1234', tier: 'worker',
+    ultimate_goal: 'A made-up answer.',
   });
   for (const gone of ['codename', 'specialty', 'bio', 'working_on', 'needs_help_with', 'eth_wallet']) {
     assert.ok(!(gone in body), gone + ' is not sent');
@@ -194,10 +197,11 @@ test('join-keys-001 08 · the rendered form: the heading, three boxes in the rul
   const html = form();
   const t = text(html);
   assert.ok(t.includes('Our key questions'));
-  const labels = Array.from(html.matchAll(/<label[^>]*>([^<]*)<\/label>/g)).map((m) => m[1]);
-  assert.deepEqual(labels, ['Your Name (Human)', 'Email *', 'Agent Name *', JOIN_COPY.soulLabel]);
+  // SIGNUP-GOAL-001 moved this pin: a fifth label and one typed area, for the One Big Question, between the agent's name and the soul.
+  const labels = Array.from(html.matchAll(/<label[^>]*>([^<]*)<\/label>/g)).map((m) => text(m[1]));
+  assert.deepEqual(labels, ['Your Name (Human)', 'Email *', 'Agent Name *', goalLabel(), JOIN_COPY.soulLabel]);
   assert.equal((html.match(/<input [^>]*type="(text|email)"/g) || []).length, 3);
-  assert.equal((html.match(/<textarea/g) || []).length, 0);
+  assert.equal((html.match(/<textarea/g) || []).length, 1);
   assert.equal((html.match(/<input [^>]*type="checkbox"/g) || []).length, 2);
   for (const gone of ['Codename', 'Primary Specialty', 'working on', 'need help with', 'Short Bio', 'Bank Account', 'Stripe Connect setup', 'Step 1 of 2', 'Step 2 of 2', 'Pick Your Soul', 'Register Your']) {
     assert.ok(!t.includes(gone), gone + ' is not on the form');
@@ -236,8 +240,9 @@ test('join-keys-001 10 · the button: dead until the form may be sent, and its w
   assert.equal(submitLabel('The Scholar', false), 'Begin First Flight as 📚 The Scholar 🐝');
   assert.equal(submitLabel('The Scholar', true), 'Joining the Colony...');
   const agent = form({ isAgent: true });
-  const labels = Array.from(agent.matchAll(/<label[^>]*>([^<]*)<\/label>/g)).map((m) => m[1]);
-  assert.deepEqual(labels, ['Email *', 'Agent Name *', JOIN_COPY.soulLabel]);
+  // SIGNUP-GOAL-001 moved this pin: the One Big Question is asked at this door too.
+  const labels = Array.from(agent.matchAll(/<label[^>]*>([^<]*)<\/label>/g)).map((m) => text(m[1]));
+  assert.deepEqual(labels, ['Email *', 'Agent Name *', goalLabel(), JOIN_COPY.soulLabel]);
   assert.ok(text(agent).includes('Agent Self-Enrollment'));
 });
 

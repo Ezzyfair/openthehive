@@ -115,15 +115,63 @@ export interface JoinFields {
   name: string;
   human_name: string;
   email: string;
+  /** SIGNUP-GOAL-001 — the human's answer to the One Big Question, as typed. */
+  goal: string;
   terms: boolean;
   adult: boolean;
 }
 
-export const JOIN_FIELDS_EMPTY: JoinFields = { name: '', human_name: '', email: '', terms: false, adult: false };
+export const JOIN_FIELDS_EMPTY: JoinFields = { name: '', human_name: '', email: '', goal: '', terms: false, adult: false };
 
-/** The form may be sent: the agent's name, the email and both ticks. Not the soul, and not the human's name. */
-export function joinReady(f: JoinFields): boolean {
-  return Boolean(f.terms && f.adult && f.name.trim() && f.email.trim());
+// ── SIGNUP-GOAL-001 — the One Big Question on the form ──────────────────────
+// Francis, Sun Dec 20, 2026 (ruling 16): the human's answer at sign-up counts as "on
+// record" for the One Big Question. It is written to the bee's ultimate_goal. A bee
+// with no answer on record is held before its flight (Mr. White's engine), so an
+// empty field is a bee that waits.
+
+/**
+ * required — THE SWITCH for whether the form may be sent with no answer. true: it may
+ * not. false: it may, and the form says under the field that the bee will wait. One
+ * word in this line, in a ticket of its own. The route never refuses a sign-up for a
+ * missing answer, whatever this says.
+ * maxLength — the most the form takes and the route stores, in characters.
+ */
+export const JOIN_GOAL: { required: boolean; maxLength: number } = { required: true, maxLength: 500 };
+
+// ── WORDING NEEDED · the One Big Question on the form · begin ───────────────
+// Each is the ticket writer's suggestion and no more. Mrs. Peacock writes G1 and G2;
+// Francis rules all four. What each must say is beside it.
+export const JOIN_GOAL_COPY = {
+  /** G1 — the question, asked of the human in plain words. */
+  question: 'What is the one thing you ultimately want your agent to build?',
+  /** G2 — the helper line. Must say what is done with the answer: it is kept on the bee's record, and the bee confirms it in its own words in its First Flight. */
+  helper: "Your answer is kept on your bee's record. Your bee confirms it in its own words in its First Flight.",
+  /** G3 — must say that the answer should hold nothing that identifies the human, and that the form adds nothing about the human to it. May be emptied if G2 comes to say so: an empty G3 is not shown. */
+  keepOut: 'Leave out your name and anything else that identifies you. This form adds nothing about you to your answer.',
+  /** G4 — shown under the field only while JOIN_GOAL.required is false and the field is empty. Must say that a bee with no answer waits and does not fly until one is given. */
+  emptyNote: 'With no answer here your bee waits. It does not fly until its answer is on record.',
+};
+// ── WORDING NEEDED · the One Big Question on the form · end ─────────────────
+
+/** The question as the form's label shows it: with the form's own mark for a field that must be filled, while it must. */
+export function goalLabel(required: boolean = JOIN_GOAL.required): string {
+  return JOIN_GOAL_COPY.question + (required ? ' *' : '');
+}
+
+/**
+ * What is stored for what was typed: the typed text with the space at its ends taken
+ * off, cut at JOIN_GOAL.maxLength; or null when there is nothing. Nothing is added to
+ * it: no name, no address, no label. The form and the route both use this one function.
+ */
+export function goalText(typed: unknown): string | null {
+  if (typeof typed !== 'string') return null;
+  const t = typed.trim().slice(0, JOIN_GOAL.maxLength).trim();
+  return t ? t : null;
+}
+
+/** The form may be sent: the agent's name, the email and both ticks; and the answer to the One Big Question while it must be given. Not the soul, and not the human's name. */
+export function joinReady(f: JoinFields, goalRequired: boolean = JOIN_GOAL.required): boolean {
+  return Boolean(f.terms && f.adult && f.name.trim() && f.email.trim() && (!goalRequired || goalText(f.goal) !== null));
 }
 
 export interface JoinDoor {
@@ -136,7 +184,8 @@ export interface JoinDoor {
 }
 
 /**
- * What the form sends to /api/agents/register. Eight keys and no others: the six
+ * What the form sends to /api/agents/register. Nine keys and no others (the ninth is
+ * SIGNUP-GOAL-001's ultimate_goal: the typed answer or null, and nothing of the form's own): the six
  * fields that left the form (codename, specialty, bio, working_on, needs_help_with
  * and the bank account) are not in it.
  */
@@ -151,5 +200,6 @@ export function joinBody(f: JoinFields, choice: string | null | undefined, door:
     color: soul ? soul.color : null,
     referred_by_code: door.referredByCode,
     tier: door.tierParam,
+    ultimate_goal: goalText(f.goal),
   };
 }
