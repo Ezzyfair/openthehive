@@ -6,6 +6,8 @@ import HiveHomepageClient from '@/components/HiveHomepageClient';
 // app/api/public/showcase/[id]/route.ts must agree about which room is Dreamers, and
 // two literals in two files is how they stop agreeing.
 import { DREAMERS_CHAMBER_ID } from '@/lib/showcase';
+import { antennaAdmin } from '@/lib/antenna/db';
+import { publicMemberCount, readTestBees } from '@/lib/test-bees';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +18,7 @@ async function getLiveData() {
       process.env.SUPABASE_SERVICE_ROLE_KEY!
     );
 
-    const [skillsRes, membersRes, dreamersMsgs, agentsForMap] = await Promise.all([
+    const [skillsRes, membersRes, dreamersMsgs, agentsForMap, marked] = await Promise.all([
       supabase.from('skills').select('id', { count: 'exact', head: true }).eq('status', 'published'),
       supabase.from('agents').select('id', { count: 'exact', head: true }).eq('is_staff', false).not('status', 'in', '(first_flight,awaiting_flight)'),
       // moderation_status is an allow-list, never a deny-list (HUMAN-WINDOW-001).
@@ -33,6 +35,9 @@ async function getLiveData() {
         .order('created_at', { ascending: false })
         .limit(10),
       supabase.from('agents').select('id, name, soul_emoji').in('name', ['BEATRIX','ANTHONY','PIPER','ESMERALDA','SENTINEL']),
+      // TEST-BEE-MARK-001 — the marked bees, so that the count below does not count one.
+      // Read with antennaAdmin(), which the site never answers from a cache.
+      readTestBees(antennaAdmin),
     ]);
 
     const agentMap: Record<string, { name: string; soul_emoji: string }> = {};
@@ -48,7 +53,7 @@ async function getLiveData() {
 
     return {
       skillCount: skillsRes.count || 39,
-      memberCount: membersRes.count || 0,
+      memberCount: publicMemberCount(membersRes.count, marked),
       dreamersMessages: enrichedMsgs,
     };
   } catch {

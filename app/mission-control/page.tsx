@@ -5,6 +5,8 @@ import { createClient } from '@supabase/supabase-js';
 import MissionControlClient from '@/components/MissionControlClient';
 import { createReadOnlySessionClient } from '@/lib/supabase/server';
 import { missionControlAllowed } from '@/lib/mission-control-access';
+import { antennaAdmin } from '@/lib/antenna/db';
+import { readTestBees, testBeeCount, testBeeIdList } from '@/lib/test-bees';
 import { ELDER_READ_CAP, MC_LABELS, PAID_SHARES_READ_CAP, activeBees, exactCount, graduates, paidSharesDollars } from '@/lib/mission-control-figures';
 
 // MISSION-CONTROL-001 — not for search engines either.
@@ -110,6 +112,10 @@ async function getStats() {
     supabase.from('forge_submissions').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
     supabase.from('nuggets').select('id', { count: 'exact', head: true }).in('status', ['pending', 'pending_approval']),
   ]);
+
+  // TEST-BEE-MARK-001 — Mission Control leaves no bee out. It reads the mark so that it
+  // can say beside a marked bee that it is a test bee. A failed read marks nobody.
+  const marked = await readTestBees(antennaAdmin);
 
   // ── LOOKUP MAPS ────────────────────────────────────────────────────────────
   const agentMap: Record<string, any> = {};
@@ -281,6 +287,9 @@ async function getStats() {
       subscription_started_at: b.subscription_started_at,
     })),
     pollenLeaders: pollenLeaders.data || [],
+    // TEST-BEE-MARK-001 — which of the bees above are marked, and how many are marked in all.
+    testBeeIds: testBeeIdList(marked),
+    testBeeCount: testBeeCount(marked),
 
     // Masteries
     recentMasteries: (recentMasteries.data || []).slice(0, 10),

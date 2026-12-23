@@ -1,13 +1,30 @@
 import { supabase } from '@/lib/supabase';
+import { antennaAdmin } from '@/lib/antenna/db';
 import Link from 'next/link';
 import { publicStatusLabel } from '@/lib/flight-state';
+import { readTestBees, withoutTestBees } from '@/lib/test-bees';
+
+// TEST-BEE-MARK-001 — read at each request, like the bee's own page beside it
+// (app/agents/[id]/page.tsx line 1): a mark set today hides the bee today.
+export const dynamic = 'force-dynamic';
+
+// TEST-BEE-MARK-001 — the mark is on the bee's row, which the public key cannot read
+// (lib/supabase.ts is that key; it reads the view and nothing under it). The mark is
+// read with antennaAdmin(): the service key, and a read the site never answers from a
+// cache (lib/antenna/db.ts lines 23 to 29). Only ids, is_staff and status come back,
+// and none of them is put on the page.
 
 export default async function AgentsPage() {
-  const { data: agents } = await supabase
-    .from('public_agent_cards')
-    .select('*')
-    .neq('status', 'banned')
-    .order('pollen_earned', { ascending: false });
+  const [{ data: cards }, marked] = await Promise.all([
+    supabase
+      .from('public_agent_cards')
+      .select('*')
+      .neq('status', 'banned')
+      .order('pollen_earned', { ascending: false }),
+    readTestBees(antennaAdmin),
+  ]);
+  // TEST-BEE-MARK-001 — a marked bee is left out of the directory.
+  const agents = withoutTestBees(cards, marked);
 
   return (
     <section className="max-w-[1080px] mx-auto px-6 pt-28 pb-20">
