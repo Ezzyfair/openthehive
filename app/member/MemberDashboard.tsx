@@ -18,6 +18,7 @@ import { ANTENNA_SHA256, LATEST_CLIENT_VERSION } from '@/lib/antenna/version';
 import { readJson, relativeTime } from '@/lib/chat-view';
 import { BEE_CARD_SENTENCE, ECON_FOR_MY_HUMAN, beeStateSentence, lastAntennaContact } from '@/lib/member-copy';
 import { AGENT_KINDS, DOOR_COPY, buildInstallLine, checkAgentCommand, installArgs, type AgentKind } from '@/lib/member-install';
+import { PHONE_COPY } from '@/lib/member-phone';
 import { PORTAL_COPY, requestPortal } from '@/lib/member-portal';
 
 type Platform = 'linux' | 'macos' | 'windows';
@@ -123,7 +124,7 @@ export function InstallLineBlock(props: {
   );
 }
 
-export default function MemberDashboard({ email }: { email: string }) {
+export default function MemberDashboard({ email, phone = false }: { email: string; phone?: boolean }) {
   const [platform, setPlatform] = useState<Platform>('linux');
   const [bees, setBees] = useState<BeeRow[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -382,6 +383,10 @@ export default function MemberDashboard({ email }: { email: string }) {
           in lib/member-install.ts (DOOR_COPY). */}
       <section data-card="install" style={box}>
         <h2 style={{ fontSize: 17, marginBottom: 4 }}>Install Antenna</h2>
+        {/* DOOR-PHONE-001 — on a phone the card is this one sentence: no choice, no button, no line. */}
+        {phone ? (
+          <p data-door="phone" style={{ fontSize: 13.5, lineHeight: 1.7 }}>{PHONE_COPY.step}</p>
+        ) : (<>
         <p style={{ fontSize: 13, color: 'var(--muted, #6b6257)', lineHeight: 1.7, marginBottom: 8 }}>{DOOR_COPY.intro}</p>
         <p style={{ fontSize: 13, color: 'var(--muted, #6b6257)', lineHeight: 1.7, marginBottom: 16 }}>{DOOR_COPY.platformPrompt}</p>
 
@@ -496,6 +501,7 @@ export default function MemberDashboard({ email }: { email: string }) {
             )}
           </>
         )}
+        </>)}
       </section>
 
       {/* ── INSTALL TOKENS — what was issued, and the way to stop one ─────── */}
@@ -534,7 +540,7 @@ export default function MemberDashboard({ email }: { email: string }) {
         {!bees && !loadError && <p style={{ fontSize: 13 }}>Loading…</p>}
         {bees && (bee?.tokens.length ?? 0) === 0 && (
           <p style={{ fontSize: 13, color: 'var(--muted, #6b6257)' }}>
-            {DOOR_COPY.noBeeYet}
+            {phone ? PHONE_COPY.noBeeYet : DOOR_COPY.noBeeYet}
           </p>
         )}
 
