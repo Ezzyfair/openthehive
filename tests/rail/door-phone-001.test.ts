@@ -67,7 +67,11 @@ const REPO_ROOT: string = nodePath.resolve(__dirname, '..', '..', '..');
 const read = (p: string): string => nodeFs.readFileSync(nodePath.join(REPO_ROOT, p), 'utf8');
 const noComments = (s: string): string => s.replace(/\{\/\*[\s\S]*?\*\/\}/g, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 const text = (html: string): string => html.replace(/<[^>]+>/g, '\n').replace(/&#x27;/g, "'").replace(/&amp;/g, '&').replace(/&quot;/g, '"');
-const render = (props: any): string => renderToStaticMarkup(React.createElement(MemberDashboard, { email: 'member@example.test', ...props }));
+// MEMBER-PAGE-001 moved this pin: the install card is on the page only once the bee is read. Tests 04 and 05 render it for a member whose
+// bee has not connected; test 06 for a bee that has flown, where the bee card, the chamber card and the install card are all there.
+const MP_NO_BEE: any[] = [{ agent: { id: 'a-1', name: 'Pip', soul: null, soul_emoji: null, status: 'awaiting_flight' }, tokens: [], install_tokens: [] }];
+const MP_FLOWN: any[] = [{ agent: { id: 'a-1', name: 'Pip', soul: null, soul_emoji: null, status: 'first_flight', first_flight_hours: 3 }, tokens: [{ bee_token_id: 't-1', token_id: 'tok-one', created_at: '2026-12-01T00:00:00Z', last_used_at: '2026-12-01T00:00:00Z', client_version: null, revoked_at: null, revoked_by: null, live: true }], install_tokens: [] }];
+const render = (props: any): string => renderToStaticMarkup(React.createElement(MemberDashboard, { email: 'member@example.test', initialBees: MP_NO_BEE, ...props }));
 const card = (html: string, name: string): string => {
   const a = html.indexOf('<section data-card="' + name + '"');
   assert.ok(a >= 0, 'the page has the card ' + name);
@@ -148,8 +152,8 @@ test('door-phone-001 05 · the member page on a computer is as it was: the card\
 });
 
 test('door-phone-001 06 · nothing else on the page changes with the device: the same cards in the same order, and outside the install card the same bytes', () => {
-  const yes = render({ phone: true });
-  const no = render({ phone: false });
+  const yes = render({ phone: true, initialBees: MP_FLOWN });
+  const no = render({ phone: false, initialBees: MP_FLOWN });
   const cards = (html: string): string[] => Array.from(html.matchAll(/<section data-card="([^"]+)"/g)).map((m) => m[1]);
   assert.deepEqual(cards(yes), cards(no));
   assert.ok(cards(yes).includes('install') && cards(yes).includes('bee-state') && cards(yes).includes('chamber'));
@@ -166,7 +170,8 @@ test('door-phone-001 07 · the real page function: a signed-in member on a phone
   assert.equal((await openPage({ sent: { 'user-agent': PHONES[2][1], 'sec-ch-ua-mobile': '?0' } })).props.phone, true);
   assert.equal((await openPage({ sent: {} })).props.phone, false);
   // and the element the page returns renders the phone's card
-  assert.ok(renderToStaticMarkup(onPhone).includes('data-door="phone"'));
+  // MEMBER-PAGE-001 moved this pin: the element the page returns shows no card until the bee is read; with the bee handed in it renders the phone's card.
+  assert.ok(renderToStaticMarkup(React.createElement(onPhone.type, { ...onPhone.props, initialBees: MP_NO_BEE })).includes('data-door="phone"'));
 });
 
 test('door-phone-001 08 · the lock is first, as before: with no session, or a session error, the page redirects to the sign-in and never asks what the browser is', async () => {
@@ -191,7 +196,8 @@ test('door-phone-001 09 · the dashboard\'s source: everything that can issue or
     assert.equal(src.indexOf(inside, at + 1), -1, inside + ' is in one place');
   }
   assert.equal(src.slice(close + '</>)}'.length, cardEnd).trim(), '', 'nothing of the card comes after the branch');
-  assert.match(src, /export default function MemberDashboard\(\{ email, phone = false \}: \{ email: string; phone\?: boolean \}\) \{/);
+  // MEMBER-PAGE-001 moved this pin: the dashboard takes one more thing, the bees a test hands in. The phone is still asked by the prop alone.
+  assert.match(src, /export default function MemberDashboard\(\{ email, phone = false, initialBees = null \}: \{ email: string; phone\?: boolean; initialBees\?: BeeRow\[\] \| null \}\) \{/);
   assert.ok(!/navigator\.userAgent[^;]*phone|isPhone/.test(src), 'the dashboard does not guess the device itself');
   assert.equal((src.match(/\{phone \? PHONE_COPY\.noBeeYet : DOOR_COPY\.noBeeYet\}/g) || []).length, 1, 'on a phone "no bee yet" does not point at a line');
   assert.equal((src.match(/DOOR_COPY\.noBeeYet/g) || []).length, 1);

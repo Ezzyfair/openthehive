@@ -194,8 +194,11 @@ test('door-001-a 10 · InstallLineBlock renders nothing when no safe line exists
   }
 });
 
+// MEMBER-PAGE-001 moved this pin: the page now shows nothing of a card until it has read the member's bee, so the
+// card is rendered here for a member whose bee has not connected (the state in which the card is on top).
+const MP_NO_BEE: any[] = [{ agent: { id: 'a-1', name: 'Pip', soul: null, soul_emoji: null, status: 'awaiting_flight' }, tokens: [], install_tokens: [] }];
 test('door-001-a 11 · the member page as first rendered: the picker with its three choices, the press not yet usable, and no line, no token and no run command anywhere', () => {
-  const html: string = renderToStaticMarkup(React.createElement(MemberDashboard, { email: 'member@example.test' }));
+  const html: string = renderToStaticMarkup(React.createElement(MemberDashboard, { email: 'member@example.test', initialBees: MP_NO_BEE }));
   assert.ok(html.includes('Install Antenna'));
   for (const k of AGENT_KINDS) {
     assert.ok(html.includes('data-agent-kind="' + k + '"'), 'choice ' + k);
@@ -207,7 +210,9 @@ test('door-001-a 11 · the member page as first rendered: the picker with its th
   assert.ok(!html.includes('--join'), 'no run command before the press');
   assert.ok(!html.includes('data-install-line'));
   assert.ok(!html.includes(INSTALL_TOKEN_PREFIX));
-  assert.ok(html.indexOf('data-card="colony-rooms"') < html.indexOf('data-card="install"'), 'the install card stays below the colony rooms');
+  // MEMBER-PAGE-001 moved this pin: ruling 2 of Sat Dec 19, 2026 puts the install card on top for a member with no bee connected;
+  // the colony rooms are below it, behind a fold. The old line held the opposite order.
+  assert.ok(html.indexOf('data-card="install"') < html.indexOf('data-card="colony-rooms"'), 'with no bee connected the install card is above the colony rooms');
 });
 
 test('door-001-a 12 · the four-step text is gone from the page source, and what it must keep is kept', () => {
