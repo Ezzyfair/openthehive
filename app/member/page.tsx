@@ -8,8 +8,13 @@
 // read path that could disagree with the API.
 //
 // §8: the run command lives HERE and only here. Email links to this page.
+//
+// DOOR-PHONE-001: the page also says whether the browser is a phone, from the two
+// things the browser sent about itself. On a phone the dashboard shows no command.
 // ----------------------------------------------------------------------------
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { isPhone } from '@/lib/member-phone';
 import { createReadOnlySessionClient } from '@/lib/supabase/server';
 import MemberDashboard from './MemberDashboard';
 
@@ -22,5 +27,8 @@ export default async function MemberPage() {
 
   if (error || !data?.user) redirect('/member/login');
 
-  return <MemberDashboard email={data.user.email ?? ''} />;
+  const sent = headers();
+  const phone = isPhone(sent.get('user-agent'), sent.get('sec-ch-ua-mobile'));
+
+  return <MemberDashboard email={data.user.email ?? ''} phone={phone} />;
 }

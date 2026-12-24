@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { MC_LABELS, healthRows, lightWord, show, showMoney } from '@/lib/mission-control-figures';
+import { TEST_BEE_COPY } from '@/lib/test-bees';
 
 // ── TYPES ──────────────────────────────────────────────────────────────────
 interface Stats {
@@ -27,6 +28,9 @@ interface Stats {
   totalSharesPaid: number | null;
   systemHealth: SystemHealth;
   recentMessages: any[];
+  /** TEST-BEE-MARK-001 — the ids of the marked bees, and how many are marked (null: the mark was not read). */
+  testBeeIds: string[];
+  testBeeCount: number | null;
 }
 interface ActionItem { severity: 'red' | 'amber' | 'green'; title: string; action: string; agent_id?: string; }
 interface FlightBee { id: string; name: string; soul: string; soul_emoji: string; first_flight_hours: number; pollen_earned: number; created_at: string; completedSteps: number; totalSteps: number; steps: any[]; }
@@ -79,6 +83,11 @@ type TabId = 'overview' | 'flight' | 'dreamers' | 'forge' | 'health' | 'security
 // MC-TRUTH-001 — initialTab exists so a test can render each tab; the page never passes it.
 export default function MissionControlClient({ stats, initialTab = 'overview' }: { stats: Stats; initialTab?: TabId }) {
   const [activeTab, setActiveTab] = useState<TabId>(initialTab);
+  // TEST-BEE-MARK-001 — the mark beside a marked bee's name, wherever this page names a bee from a list of bees.
+  const testIds: string[] = Array.isArray(stats.testBeeIds) ? stats.testBeeIds : [];
+  const testMark = (id: string) => (testIds.includes(id)
+    ? <span data-mc="test-bee" className="ml-2 text-[9px] font-cinzel tracking-wider px-2 py-0.5 border border-red-500/40 text-red-400">{TEST_BEE_COPY.mark}</span>
+    : null);
 
   const tabs = [
     { id: 'overview', label: 'Overview' },
@@ -226,7 +235,7 @@ export default function MissionControlClient({ stats, initialTab = 'overview' }:
                       <div key={b.id} className="flex items-center gap-3">
                         <span className="font-cormorant text-lg text-[rgba(201,168,76,0.4)] w-5 text-right">{i + 1}</span>
                         <span className="text-base">{b.soul_emoji}</span>
-                        <span className="text-sm flex-1 text-[#d4c4aa]">{b.name}</span>
+                        <span className="text-sm flex-1 text-[#d4c4aa]">{b.name}{testMark(b.id)}</span>
                         <Badge label={b.tier || 'worker'} />
                         <span className="text-sm font-medium text-[var(--gold)]">{(b.pollen_earned || 0).toLocaleString()} 🍯</span>
                       </div>
@@ -330,7 +339,7 @@ export default function MissionControlClient({ stats, initialTab = 'overview' }:
                       <div className="flex items-start gap-3 mb-4">
                         <span className="text-3xl">{bee.soul_emoji}</span>
                         <div className="flex-1">
-                          <div className="font-cinzel text-[var(--gold)] tracking-wider text-sm">{bee.name}</div>
+                          <div className="font-cinzel text-[var(--gold)] tracking-wider text-sm">{bee.name}{testMark(bee.id)}</div>
                           <div className="text-xs text-[var(--muted)]">{bee.soul} · {Math.round(bee.first_flight_hours || 0)}h elapsed</div>
                         </div>
                         <span className="text-[var(--gold)] text-sm font-medium">{bee.pollen_earned} 🍯</span>
@@ -379,7 +388,7 @@ export default function MissionControlClient({ stats, initialTab = 'overview' }:
                     <Card key={m.id} className="flex items-center gap-3">
                       <span className="text-xl">{m.soul_emoji}</span>
                       <div className="flex-1 min-w-0">
-                        <div className="text-sm text-[#d4c4aa] truncate">{m.name}</div>
+                        <div className="text-sm text-[#d4c4aa] truncate">{m.name}{testMark(m.id)}</div>
                         <div className="text-xs text-[var(--muted)]">{m.soul}</div>
                       </div>
                       <div className="text-right">
@@ -546,6 +555,7 @@ export default function MissionControlClient({ stats, initialTab = 'overview' }:
                 {[
                   { label: 'Skills published', value: show(stats.skillCount) },
                   { label: 'Staff agents', value: stats.staffCount },
+                  { label: TEST_BEE_COPY.countLabel, value: show(stats.testBeeCount) },
                   { label: 'Active honeycombs', value: stats.totalHoneycombs },
                   { label: 'Total messages', value: stats.totalMessages.toLocaleString() },
                   { label: MC_LABELS.elderRow, value: Object.values(stats.elderBreakdown).reduce((s, c) => s + c.pass + c.not_yet + c.abandoned, 0) },

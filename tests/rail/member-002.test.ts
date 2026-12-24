@@ -178,8 +178,11 @@ test('MEMBER-002 · the code parser accepts NNNN NNNN, NNNNNNNN and " NNNN  NNNN
 
 // ── item 2 · /member leads with the bee ─────────────────────────────────────
 
+// MEMBER-PAGE-001 moved this pin: the bee leads the page once a bee has connected and flown (ruling 2 of Sat Dec 19, 2026); before the
+// page has read the bee it shows no card. So the order is checked for a bee that has flown. The order itself is unchanged.
+const MP_FLOWN: any[] = [{ agent: { id: 'a-1', name: 'Pip', soul: null, soul_emoji: null, status: 'first_flight', first_flight_hours: 3 }, tokens: [{ bee_token_id: 't-1', token_id: 'tok-one', created_at: '2026-12-01T00:00:00Z', last_used_at: '2026-12-01T00:00:00Z', client_version: null, revoked_at: null, revoked_by: null, live: true }], install_tokens: [] }];
 test('MEMBER-002 · rendered /member: bee-state card, then chamber, then colony rooms, then Antenna', () => {
-  const html: string = renderToStaticMarkup(React.createElement(MemberDashboard, { email: 'member@example.com' }));
+  const html: string = renderToStaticMarkup(React.createElement(MemberDashboard, { email: 'member@example.com', initialBees: MP_FLOWN }));
   const bee = html.indexOf('data-card="bee-state"');
   const chamber = html.indexOf('data-card="chamber"');
   const rooms = html.indexOf('data-card="colony-rooms"');

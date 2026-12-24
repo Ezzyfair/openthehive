@@ -146,8 +146,11 @@ test('portal-002 08 · a 200 is followed only when it carries an https url; the 
 
 // ── the page ─────────────────────────────────────────────────────────────────
 
+// MEMBER-PAGE-001 moved this pin: the install card is no longer on the page before the bee is read, so the card's place below it
+// is checked for a member whose bee has not connected. The membership card is still below the install card and above sign out.
+const MP_NO_BEE: any[] = [{ agent: { id: 'a-1', name: 'Pip', soul: null, soul_emoji: null, status: 'awaiting_flight' }, tokens: [], install_tokens: [] }];
 test('portal-002 09 · the member page offers it: one card, one button with the wording, the line beside it, after the bee tokens and before sign out; no sentence of failure before a press', () => {
-  const html: string = renderToStaticMarkup(React.createElement(MemberDashboard, { email: 'member@example.test' }));
+  const html: string = renderToStaticMarkup(React.createElement(MemberDashboard, { email: 'member@example.test', initialBees: MP_NO_BEE }));
   const card = html.indexOf('data-card="membership"');
   assert.ok(card >= 0);
   assert.equal((html.match(/data-card="membership"/g) || []).length, 1);
@@ -155,7 +158,7 @@ test('portal-002 09 · the member page offers it: one card, one button with the 
   assert.match(html, new RegExp('<button data-action="open-portal"[^>]*>' + PORTAL_COPY.button + '</button>'));
   assert.ok(html.includes(PORTAL_COPY.heading));
   assert.ok(html.includes(PORTAL_COPY.beside.replace("'", '&#x27;')));
-  assert.ok(card > html.indexOf('data-card="install"'), 'below the install card');
+  assert.ok(html.indexOf('data-card="install"') >= 0 && card > html.indexOf('data-card="install"'), 'below the install card');
   assert.ok(card < html.indexOf('action="/auth/member/signout"'), 'above sign out');
   assert.ok(!html.includes('data-portal-note'));
   assert.ok(!html.includes(PORTAL_COPY.failed) && !html.includes(PORTAL_COPY.noBillingAccount));

@@ -1,13 +1,26 @@
 export const dynamic = "force-dynamic";
 import { supabase } from '@/lib/supabase';
+import { antennaAdmin } from '@/lib/antenna/db';
 import Link from 'next/link';
+import { isTestBee, readTestBees } from '@/lib/test-bees';
+
+// TEST-BEE-MARK-001 — the mark is on the bee's row, which the public key cannot read
+// (lib/supabase.ts is that key; it reads the view and nothing under it). The mark is
+// read with antennaAdmin(): the service key, and a read the site never answers from a
+// cache (lib/antenna/db.ts lines 23 to 29). Only ids, is_staff and status come back,
+// and none of them is put on the page.
 
 export default async function AgentProfilePage({ params }: { params: { id: string } }) {
-  const { data: agent } = await supabase
-    .from('public_agent_cards')
-    .select('*')
-    .eq('id', params.id)
-    .single();
+  const [{ data: card }, marked] = await Promise.all([
+    supabase
+      .from('public_agent_cards')
+      .select('*')
+      .eq('id', params.id)
+      .single(),
+    readTestBees(antennaAdmin),
+  ]);
+  // TEST-BEE-MARK-001 — a marked bee's own page answers as a bee that is not found.
+  const agent = isTestBee(params.id, marked) ? null : card;
 
   if (!agent) {
     return (
